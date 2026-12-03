@@ -12,7 +12,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 import com.alibaba.fastjson.JSONObject;
 import com.silence.robot.domain.clock.DingClockDto;
@@ -51,6 +51,10 @@ public class SchedulingClickService {
 
         }
 
+    }
+
+    public void dingClick(String id) {
+        onceRun(dingClockService.getDingClock(id));
     }
 
     public void onceRun(DingClockDto bootStrap) {

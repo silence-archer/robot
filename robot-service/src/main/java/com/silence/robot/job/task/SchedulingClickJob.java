@@ -1,6 +1,6 @@
 package com.silence.robot.job.task;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 import org.springframework.stereotype.Component;
 

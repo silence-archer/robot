@@ -12,13 +12,11 @@ package com.silence.robot.encryptor;
 
 import com.silence.robot.domain.UserInfo;
 import com.silence.robot.service.UserService;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.junit4.SpringJUnit4ClassRunner;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.time.LocalTime;
@@ -32,7 +30,6 @@ import java.time.LocalTime;
  * 
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@RunWith(SpringJUnit4ClassRunner.class)
 @ActiveProfiles("h2")
 public class TransactionTest {
 

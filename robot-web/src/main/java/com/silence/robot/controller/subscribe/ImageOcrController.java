@@ -14,7 +14,7 @@ import com.silence.robot.dto.DataResponse;
 import com.silence.robot.service.ImageOcrService;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 /**
  * 〈一句话功能简述〉<br> 

@@ -5,7 +5,7 @@ import com.silence.robot.domain.TulingResponseInfo;
 import com.silence.robot.service.HelloService;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 /**
  * @author silence

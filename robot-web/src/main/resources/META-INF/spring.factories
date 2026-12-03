@@ -1,0 +1,1 @@
+org.springframework.boot.EnvironmentPostProcessor=com.silence.robot.configuration.JasyptEnvironmentPostProcessor

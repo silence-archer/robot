@@ -3,7 +3,7 @@ package com.silence.robot.service.mermber;
 import java.math.BigDecimal;
 import java.util.List;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,8 +20,10 @@ import com.silence.robot.enumeration.ConfigEnum;
 import com.silence.robot.exception.BusinessException;
 import com.silence.robot.exception.ExceptionCode;
 import com.silence.robot.mapper.TMemberInfoMapper;
+import com.silence.robot.mapper.TMemberTransDetailMapper;
 import com.silence.robot.model.TBusinessInfo;
 import com.silence.robot.model.TMemberInfo;
+import com.silence.robot.model.TMemberTransDetail;
 import com.silence.robot.service.SequenceService;
 import com.silence.robot.service.SubscribeConfigInfoService;
 import com.silence.robot.utils.BeanUtils;
@@ -40,7 +42,7 @@ public class MemberInfoService {
     @Resource
     private TMemberInfoMapper memberInfoMapper;
     @Resource
-    private MemberTransDetailService memberTransDetailService;
+    private TMemberTransDetailMapper memberTransDetailMapper;
     @Resource
     private MailSendService mailSendService;
 
@@ -75,14 +77,14 @@ public class MemberInfoService {
         }
         memberInfoMapper.updateBalance(memberInfo);
         memberTransDetailDto.setId(null);
-        memberTransDetailService.addMemberTransDetail(memberTransDetailDto);
+        memberTransDetailMapper.insert(BeanUtils.copy(TMemberTransDetail.class, memberTransDetailDto));
         String configValue = subscribeConfigInfoService.getConfigValue(ConfigEnum.MEMBER_MAIL_ADDRESS);
         mailSendService.send("动账通知", memberTransDetailDto.toString(), configValue);
     }
 
     public void deleteMemberInfo(String memberName) {
         memberInfoMapper.deleteByMemberName(memberName);
-        memberTransDetailService.deleteMemberTransDetail(memberName);
+        memberTransDetailMapper.deleteByMemberName(memberName);
     }
     public MemberInfoDto queryByMemberName(String memberName) {
 

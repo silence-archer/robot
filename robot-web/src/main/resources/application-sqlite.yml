@@ -7,8 +7,9 @@ spring:
     hikari:
       maximum-pool-size: 10
       connection-timeout: 30000
-  redis:
-    host: 192.168.56.10
+  data:
+    redis:
+      host: 192.168.56.10
 sqlite:
   url: D:\test\robot.db
 silence:

@@ -2,7 +2,7 @@ package com.silence.robot.controller;
 
 import java.util.List;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.silence.robot.clock.DingClockService;
+import com.silence.robot.clock.SchedulingClickService;
 import com.silence.robot.domain.RobotPage;
 import com.silence.robot.domain.clock.DingClockDto;
 import com.silence.robot.dto.DataResponse;
@@ -21,6 +22,8 @@ public class DingClockController {
 
     @Resource
     private DingClockService dingClockService;
+    @Resource
+    private SchedulingClickService schedulingClickService;
 
 
     @GetMapping("/getDingClockList")
@@ -51,7 +54,7 @@ public class DingClockController {
 
     @GetMapping("/dingClick")
     public DataResponse<?> dingClick(@RequestParam String id) {
-        dingClockService.dingClick(id);
+        schedulingClickService.dingClick(id);
         return new DataResponse<>();
     }
 }

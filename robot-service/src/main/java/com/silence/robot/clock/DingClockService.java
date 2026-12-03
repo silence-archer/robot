@@ -2,7 +2,7 @@ package com.silence.robot.clock;
 
 import java.util.List;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 import org.springframework.stereotype.Service;
 
@@ -23,8 +23,6 @@ public class DingClockService {
 
     @Resource
     private TDingClockInfoMapper dingClockInfoMapper;
-    @Resource
-    private SchedulingClickService schedulingClickService;
 
     public List<DingClockDto> getEffectiveList() {
         return BeanUtils.copyList(DingClockDto.class, dingClockInfoMapper.selectByStatus(RobotConstants.YES));
@@ -52,8 +50,7 @@ public class DingClockService {
         dingClockInfoMapper.deleteByPrimaryKey(id);
     }
 
-    public void dingClick(String id) {
-        TDingClockInfo dingClockInfo = dingClockInfoMapper.selectByPrimaryKey(id);
-        schedulingClickService.onceRun(BeanUtils.copy(DingClockDto.class, dingClockInfo));
+    public DingClockDto getDingClock(String id) {
+        return BeanUtils.copy(DingClockDto.class, dingClockInfoMapper.selectByPrimaryKey(id));
     }
 }

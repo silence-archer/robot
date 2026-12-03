@@ -21,7 +21,7 @@ import com.silence.robot.model.TRole;
 import com.silence.robot.utils.CommonUtils;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;

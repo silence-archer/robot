@@ -3,9 +3,8 @@ package com.silence.robot.service.autoTest;
 import java.util.Arrays;
 import java.util.List;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
-import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
 import org.springframework.stereotype.Service;
 
 import com.silence.robot.enumeration.SceneTypeEnum;

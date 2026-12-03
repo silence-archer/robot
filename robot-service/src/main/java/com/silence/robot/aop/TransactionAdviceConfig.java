@@ -26,7 +26,7 @@ import org.springframework.aop.aspectj.AspectJExpressionPointcut;
 import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.beans.BeanWrapperImpl;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,7 +39,6 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
 
-import javax.annotation.Resource;
 import javax.sql.DataSource;
 import java.beans.PropertyDescriptor;
 import java.util.ArrayList;
@@ -60,9 +59,6 @@ import java.util.stream.Stream;
 public class TransactionAdviceConfig {
 
     private static final String AOP_POINTCUT_EXPRESSION = "execution(* com.silence.robot.service.*.*(..))";
-
-    @Resource
-    private PlatformTransactionManager platformTransactionManager;
 
     @Bean("hikariConfig")
     @Primary
@@ -119,8 +115,12 @@ public class TransactionAdviceConfig {
         if (StringUtils.hasText(properties.getConfigLocation())) {
             factory.setConfigLocation(SpringContextHelper.getResource(properties.getConfigLocation()));
         }
-        org.apache.ibatis.session.Configuration configuration = properties.getConfiguration();
-        if (configuration == null && !StringUtils.hasText(properties.getConfigLocation())) {
+        MybatisProperties.CoreConfiguration coreConfiguration = properties.getConfiguration();
+        org.apache.ibatis.session.Configuration configuration = null;
+        if (coreConfiguration != null) {
+            configuration = new org.apache.ibatis.session.Configuration();
+            coreConfiguration.applyTo(configuration);
+        } else if (!StringUtils.hasText(properties.getConfigLocation())) {
             configuration = new org.apache.ibatis.session.Configuration();
         }
         factory.setConfiguration(configuration);
@@ -152,7 +152,7 @@ public class TransactionAdviceConfig {
     }
 
     @Bean
-    public TransactionInterceptor txAdvice(){
+    public TransactionInterceptor txAdvice(PlatformTransactionManager platformTransactionManager){
         DefaultTransactionAttribute txAttrRequired = new DefaultTransactionAttribute();
         DefaultTransactionAttribute txAttrReadOnly = new DefaultTransactionAttribute();
         DefaultTransactionAttribute txAttrRequiredNew = new DefaultTransactionAttribute();
@@ -182,10 +182,10 @@ public class TransactionAdviceConfig {
     }
 
     @Bean
-    public Advisor txAdviceAdvisor() {
+    public Advisor txAdviceAdvisor(PlatformTransactionManager platformTransactionManager) {
         AspectJExpressionPointcut pointcut = new AspectJExpressionPointcut();
         pointcut.setExpression(AOP_POINTCUT_EXPRESSION);
-        return new DefaultPointcutAdvisor(pointcut,txAdvice());
+        return new DefaultPointcutAdvisor(pointcut, txAdvice(platformTransactionManager));
     }
 
 }

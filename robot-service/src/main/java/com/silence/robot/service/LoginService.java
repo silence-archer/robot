@@ -7,7 +7,7 @@ import com.silence.robot.model.TUser;
 import com.silence.robot.model.TUserTalkInfo;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 
 @Service
