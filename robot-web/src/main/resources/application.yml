@@ -17,6 +17,7 @@ silence:
       - /signature/*
       - /loan306
       - /loan306/**
+      - /websocket/**
   wechat:
     subscribe:
       api: https://api.weixin.qq.com/cgi-bin/token
