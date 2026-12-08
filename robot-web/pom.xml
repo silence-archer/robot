@@ -19,6 +19,14 @@
             <groupId>com.silence</groupId>
             <artifactId>robot-service</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-openai</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-client</artifactId>
+        </dependency>
 
     </dependencies>
     <!--让多模块化拆分之后还能打成完整的可执行jar包-->

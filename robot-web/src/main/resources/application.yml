@@ -23,6 +23,24 @@ silence:
       grant_type: client_credential
       appid: wxbaa91f7312261743
       secret: 35245d830d87fd703eb79df651cdceb5
+  agent:
+    enabled: true
+    timeout-ms: 300000
+    system-prompt: >
+      你是一个可以调用技能（Skills）和 MCP 工具的企业助手。
+      当用户任务与某个技能描述匹配时，先调用 Skill 工具加载该技能的完整说明，再按说明执行。
+      需要外部系统数据或操作时，优先使用已接入的 MCP 工具。
+      不要编造工具返回的数据；回答使用与用户相同的语言，保持简洁准确。
+    memory:
+      max-turns: 20
+      window-turns: 10
+      session-ttl-minutes: 120
+    skills:
+      local-directories:
+        - .claude/skills
+      remote-index-url: ${SILENCE_AGENT_SKILLS_INDEX_URL:}
+      request-timeout-ms: 10000
+      refresh-interval-seconds: 300
   swagger:
     enable: true
 robot:
@@ -39,6 +57,24 @@ server:
 spring:
   profiles:
     active: sqlite
+  ai:
+    model:
+      chat: openai
+    openai:
+      api-key: ${SILENCE_AGENT_LLM_API_KEY:not-configured}
+      base-url: ${SILENCE_AGENT_LLM_BASE_URL:https://api.openai.com}
+      chat:
+        model: ${SILENCE_AGENT_LLM_MODEL:gpt-4o-mini}
+    mcp:
+      client:
+        enabled: true
+        type: SYNC
+        # 远端 MCP（Streamable HTTP）示例，按需取消注释并填写地址
+        # streamable-http:
+        #   connections:
+        #     remote:
+        #       url: ${SILENCE_AGENT_MCP_URL:https://example.com}
+        #       endpoint: /mcp
   servlet:
     multipart:
       max-file-size: 10MB
