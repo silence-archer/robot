@@ -11,6 +11,7 @@ import org.apache.shiro.realm.Realm;
 import org.apache.shiro.spring.web.ShiroFilterFactoryBean;
 import org.apache.shiro.spring.web.config.DefaultShiroFilterChainDefinition;
 import org.apache.shiro.spring.web.config.ShiroFilterChainDefinition;
+import org.apache.shiro.web.config.ShiroFilterConfiguration;
 import org.apache.shiro.web.filter.mgt.DefaultFilter;
 import org.apache.shiro.web.mgt.DefaultWebSecurityManager;
 import org.apache.shiro.web.mgt.DefaultWebSessionStorageEvaluator;
@@ -70,6 +71,11 @@ public class ShiroConfig {
         Map<String, Filter> filters = new HashMap<>(1);
         filters.put("jwt", new JwtShiroFilter());
         filterFactoryBean.setFilters(filters);
+
+        // SSE 等异步请求在异步派发线程上没有 ThreadContext 绑定，需要静态 SecurityManager 兜底
+        ShiroFilterConfiguration filterConfiguration = new ShiroFilterConfiguration();
+        filterConfiguration.setStaticSecurityManagerEnabled(true);
+        filterFactoryBean.setShiroFilterConfiguration(filterConfiguration);
 
         return filterFactoryBean;
     }
