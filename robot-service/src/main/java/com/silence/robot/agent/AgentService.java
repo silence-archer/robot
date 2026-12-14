@@ -53,10 +53,22 @@ public class AgentService {
     }
 
     public AgentStream stream(AgentChatRequest request) {
+        String message = request == null ? null : request.message();
+        String sessionId = resolveSessionId(request == null ? null : request.sessionId());
+        ChatClient.ChatClientRequestSpec spec = buildRequestSpec(message, sessionId);
+        return new AgentStream(sessionId, spec.stream().content());
+    }
+
+    public String answer(String message, String sessionId) {
+        String resolvedSessionId = resolveSessionId(sessionId);
+        return buildRequestSpec(message, resolvedSessionId).call().content();
+    }
+
+    private ChatClient.ChatClientRequestSpec buildRequestSpec(String message, String sessionId) {
         if (!properties.isEnabled()) {
             throw new IllegalStateException("Agent 功能未启用");
         }
-        if (request == null || !StringUtils.hasText(request.message())) {
+        if (!StringUtils.hasText(message)) {
             throw new IllegalArgumentException("message 不能为空");
         }
         ChatClient.Builder builder = chatClientBuilderProvider.getIfAvailable();
@@ -64,8 +76,6 @@ public class AgentService {
             throw new IllegalStateException("未配置可用的 ChatModel");
         }
 
-        String sessionId = StringUtils.hasText(request.sessionId())
-                ? request.sessionId().trim() : UUID.randomUUID().toString();
         List<ToolCallback> tools = collectTools();
         log.debug("Agent 请求 sessionId={}, 工具数量={}", sessionId, tools.size());
 
@@ -73,12 +83,16 @@ public class AgentService {
                 .defaultAdvisors(sessionAdvisors)
                 .build();
         ChatClient.ChatClientRequestSpec spec = chatClient.prompt()
-                .user(request.message())
+                .user(message)
                 .advisors(SessionAdvisors.session(sessionId));
         if (!tools.isEmpty()) {
             spec.tools(tools.toArray());
         }
-        return new AgentStream(sessionId, spec.stream().content());
+        return spec;
+    }
+
+    private String resolveSessionId(String sessionId) {
+        return StringUtils.hasText(sessionId) ? sessionId.trim() : UUID.randomUUID().toString();
     }
 
     private List<ToolCallback> collectTools() {

@@ -17,6 +17,8 @@ silence:
       - /signature/*
       - /loan306
       - /loan306/**
+      - /.well-known/agent-card.json
+      - /card
       - /websocket/**
   wechat:
     subscribe:
@@ -42,6 +44,16 @@ silence:
       remote-index-url: ${SILENCE_AGENT_SKILLS_INDEX_URL:}
       request-timeout-ms: 10000
       refresh-interval-seconds: 300
+    a2a:
+      enabled: true
+      base-url: ${SILENCE_AGENT_A2A_BASE_URL:http://127.0.0.1:18002}
+      card-name: robot-agent
+      card-description: 企业助手，可调用 Skill 与 MCP 工具
+      card-version: 1.0.0
+      orchestrator:
+        max-rounds: 5
+        tester-url: ${SILENCE_AGENT_A2A_TESTER_URL:}
+        developer-url: ${SILENCE_AGENT_A2A_DEVELOPER_URL:}
   swagger:
     enable: true
 robot:
@@ -59,6 +71,9 @@ spring:
   profiles:
     active: sqlite
   ai:
+    a2a:
+      server:
+        enabled: ${silence.agent.a2a.enabled:true}
     model:
       chat: openai
     openai:
@@ -96,6 +111,9 @@ spring:
           starttls:
             enable: true
             required: true
+a2a:
+  authorization:
+    required: false
 logging:
   level:
     root: info

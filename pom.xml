@@ -26,6 +26,8 @@
         <robot.version>0.0.1-SNAPSHOT</robot.version>
         <spring-ai.version>2.1.0</spring-ai.version>
         <spring-ai-agent-utils.version>0.14.0</spring-ai-agent-utils.version>
+        <spring-ai-a2a.version>0.4.0</spring-ai-a2a.version>
+        <a2a-java-sdk.version>1.4.0.Final</a2a-java-sdk.version>
     </properties>
 
     <dependencies>
@@ -108,6 +110,24 @@
                 <groupId>org.springaicommunity</groupId>
                 <artifactId>spring-ai-agent-utils</artifactId>
                 <version>${spring-ai-agent-utils.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springaicommunity</groupId>
+                <artifactId>spring-ai-a2a-server-autoconfigure</artifactId>
+                <version>${spring-ai-a2a.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.a2aproject.sdk</groupId>
+                <artifactId>a2a-java-sdk-bom</artifactId>
+                <version>${a2a-java-sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- A2A BOM 将 okhttp 管理为 test 作用域，会破坏 Spring AI OpenAI 的 OkHttp transport -->
+            <dependency>
+                <groupId>com.squareup.okhttp3</groupId>
+                <artifactId>okhttp</artifactId>
+                <version>4.12.0</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.httpcomponents</groupId>
