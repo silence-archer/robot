@@ -44,6 +44,22 @@ silence:
       remote-index-url: ${SILENCE_AGENT_SKILLS_INDEX_URL:}
       request-timeout-ms: 10000
       refresh-interval-seconds: 300
+    rag:
+      enabled: true
+      local-directories:
+        - knowledge
+      file-extensions:
+        - .md
+        - .markdown
+        - .txt
+      chunk-size: 800
+      chunk-overlap: 100
+      min-chunk-size-chars: 80
+      top-k: 4
+      similarity-threshold: 0.0
+      max-context-chars: 6000
+      store-file: data/rag/knowledge-vector-store.json
+      auto-index: true
     a2a:
       enabled: true
       base-url: ${SILENCE_AGENT_A2A_BASE_URL:http://127.0.0.1:18002}
@@ -81,6 +97,8 @@ spring:
       base-url: ${SILENCE_AGENT_LLM_BASE_URL:https://api.openai.com}
       chat:
         model: ${SILENCE_AGENT_LLM_MODEL:gpt-4o-mini}
+      embedding:
+        model: ${SILENCE_AGENT_EMBEDDING_MODEL:text-embedding-3-small}
     mcp:
       client:
         enabled: true

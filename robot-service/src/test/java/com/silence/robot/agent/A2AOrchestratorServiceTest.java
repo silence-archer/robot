@@ -5,10 +5,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -23,6 +27,8 @@ class A2AOrchestratorServiceTest {
 
     private A2AClientService clientService;
 
+    private KnowledgeBaseService knowledgeBaseService;
+
     private A2AProperties properties;
 
     private A2AOrchestratorService orchestratorService;
@@ -30,10 +36,12 @@ class A2AOrchestratorServiceTest {
     @BeforeEach
     void setUp() {
         clientService = mock(A2AClientService.class);
+        knowledgeBaseService = mock(KnowledgeBaseService.class);
         properties = new A2AProperties();
         properties.getOrchestrator().setDeveloperUrl(DEV_URL);
         properties.getOrchestrator().setTesterUrl(TESTER_URL);
-        orchestratorService = new A2AOrchestratorService(properties, clientService, JsonMapper.builder().build());
+        orchestratorService = new A2AOrchestratorService(properties, clientService, JsonMapper.builder().build(),
+                knowledgeBaseService);
     }
 
     @Test
@@ -90,5 +98,45 @@ class A2AOrchestratorServiceTest {
         properties.getOrchestrator().setTesterUrl("");
 
         assertThrows(IllegalStateException.class, () -> orchestratorService.run("fix login"));
+    }
+
+    @Test
+    void injectsKnowledgeIntoDeveloperAndTesterPrompts() {
+        when(knowledgeBaseService.isEnabled()).thenReturn(true);
+        KnowledgeBaseService.KnowledgeMatch match = new KnowledgeBaseService.KnowledgeMatch(
+                "A2A 使用 JSON-RPC 传输", "knowledge/a2a.md", 0.9);
+        when(knowledgeBaseService.search(anyString(), any())).thenReturn(List.of(match));
+        when(knowledgeBaseService.formatContext(anyList()))
+                .thenReturn("[1] 来源: knowledge/a2a.md\nA2A 使用 JSON-RPC 传输");
+        when(clientService.send(eq(DEV_URL), anyString(), anyString())).thenReturn("change");
+        when(clientService.send(eq(TESTER_URL), anyString(), anyString()))
+                .thenReturn("{\"passed\":true,\"summary\":\"ok\"}");
+
+        A2AOrchestratorService.OrchestrationResult result = orchestratorService.run("实现 A2A 接口");
+
+        assertTrue(result.success());
+        ArgumentCaptor<String> devPrompt = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> testerPrompt = ArgumentCaptor.forClass(String.class);
+        verify(clientService).send(eq(DEV_URL), anyString(), devPrompt.capture());
+        verify(clientService).send(eq(TESTER_URL), anyString(), testerPrompt.capture());
+        assertTrue(devPrompt.getValue().contains("知识库参考文档"));
+        assertTrue(devPrompt.getValue().contains("A2A 使用 JSON-RPC 传输"));
+        assertTrue(testerPrompt.getValue().contains("knowledge/a2a.md"));
+    }
+
+    @Test
+    void continuesWhenKnowledgeSearchFails() {
+        when(knowledgeBaseService.isEnabled()).thenReturn(true);
+        when(knowledgeBaseService.search(anyString(), any())).thenThrow(new IllegalStateException("no embedding key"));
+        when(clientService.send(eq(DEV_URL), anyString(), anyString())).thenReturn("change");
+        when(clientService.send(eq(TESTER_URL), anyString(), anyString()))
+                .thenReturn("{\"passed\":true,\"summary\":\"ok\"}");
+
+        A2AOrchestratorService.OrchestrationResult result = orchestratorService.run("fix login");
+
+        assertTrue(result.success());
+        ArgumentCaptor<String> devPrompt = ArgumentCaptor.forClass(String.class);
+        verify(clientService).send(eq(DEV_URL), anyString(), devPrompt.capture());
+        assertFalse(devPrompt.getValue().contains("知识库参考文档"));
     }
 }
