@@ -2,7 +2,7 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/schema.sql
+      schema-locations: classpath:db/schema.sql,classpath:db/sso/schema-h2.sql
       data-locations: classpath:db/data.sql
   h2:
     console:
