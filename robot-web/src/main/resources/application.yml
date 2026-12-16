@@ -25,6 +25,30 @@ silence:
       - /connect/**
       - /userinfo
       - /.well-known/**
+  sso:
+    issuer: ${SSO_ISSUER:http://localhost:18002}
+    session-store: ${SSO_SESSION_STORE:redis}
+    captcha-ttl: ${SSO_CAPTCHA_TTL:60s}
+    session:
+      cookie-name: ${SSO_SESSION_COOKIE_NAME:SSO_SESSION}
+      cookie-secure: ${SSO_SESSION_COOKIE_SECURE:false}
+      idle-timeout: ${SSO_SESSION_IDLE_TIMEOUT:8h}
+      absolute-timeout: ${SSO_SESSION_ABSOLUTE_TIMEOUT:24h}
+    redis:
+      host: ${SSO_REDIS_HOST:localhost}
+      port: ${SSO_REDIS_PORT:6379}
+      password: ${SSO_REDIS_PASSWORD:}
+      database: ${SSO_REDIS_DATABASE:1}
+    key:
+      key-id: ${SSO_KEY_ID:}
+      private-key-path: ${SSO_KEY_PRIVATE_KEY_PATH:}
+      public-key-path: ${SSO_KEY_PUBLIC_KEY_PATH:}
+    logout:
+      token-validity: ${SSO_LOGOUT_TOKEN_VALIDITY:120s}
+      timeout: ${SSO_LOGOUT_TIMEOUT:5s}
+      max-retries: ${SSO_LOGOUT_MAX_RETRIES:2}
+    refresh:
+      absolute-timeout: ${SSO_REFRESH_ABSOLUTE_TIMEOUT:24h}
   wechat:
     subscribe:
       api: https://api.weixin.qq.com/cgi-bin/token
