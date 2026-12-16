@@ -19,6 +19,8 @@ import org.springframework.session.web.http.HttpSessionIdResolver;
 import org.springframework.session.web.http.SessionRepositoryFilter;
 
 import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 /**
  * 仅针对 SSO 路径的 Spring Session 配置：路径限定的 {@link SessionRepositoryFilter} 与绝对会话超时过滤器，
@@ -86,6 +88,11 @@ public class SsoSessionConfiguration {
         registration.setUrlPatterns(SSO_URL_PATTERNS);
         registration.setOrder(SESSION_EXPIRY_FILTER_ORDER);
         return registration;
+    }
+
+    @Bean(name = "ssoLogoutExecutor", destroyMethod = "close")
+    public Executor ssoLogoutExecutor() {
+        return Executors.newVirtualThreadPerTaskExecutor();
     }
 
     public static HttpSessionIdResolver createHttpSessionIdResolver(SsoProperties properties) {
