@@ -1,11 +1,11 @@
 spring:
   datasource:
     write:
-      url: jdbc:mysql://local.silence.com:3307/robot
+      url: jdbc:mysql://local.silence.com:3307/robot?preserveInstants=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
       username: ENC(wDr6mWeyMF4Xyl8nojBZmw==)
       password: ENC(NnkDNOxHTaEju3+FeK2YRw==)
     read:
-      url: jdbc:mysql://local.silence.com:3308/robot
+      url: jdbc:mysql://local.silence.com:3308/robot?preserveInstants=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
       username: ENC(wDr6mWeyMF4Xyl8nojBZmw==)
       password: ENC(NnkDNOxHTaEju3+FeK2YRw==)
     hikari:

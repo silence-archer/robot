@@ -36,6 +36,7 @@ import static com.silence.robot.sso.SsoRefreshTestSupport.redirectPath;
 import static com.silence.robot.sso.SsoRefreshTestSupport.requestRefreshToken;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -67,11 +68,14 @@ class SsoLogoutIntegrationTest {
 
     private SsoTestBackchannelReceiver receiver;
 
+    private RegisteredClient originalTestClient;
+
     @BeforeEach
     void startReceiverAndPointClientToIt() throws Exception {
         receiver = new SsoTestBackchannelReceiver();
         RegisteredClient existing = registeredClientRepository.findByClientId(SsoTestConfiguration.TEST_CLIENT_ID);
         assertNotNull(existing);
+        originalTestClient = existing;
         Map<String, Object> settings = new HashMap<>(existing.getClientSettings().getSettings());
         settings.put(SsoClientSettings.BACKCHANNEL_LOGOUT_URI, receiver.uri());
         RegisteredClient updated = RegisteredClient.from(existing)
@@ -88,9 +92,20 @@ class SsoLogoutIntegrationTest {
     }
 
     @AfterEach
-    void stopReceiver() {
-        if (receiver != null) {
-            receiver.close();
+    void restoreTestClientAndStopReceiver() {
+        try {
+            if (originalTestClient != null) {
+                registeredClientRepository.save(originalTestClient);
+                RegisteredClient restored =
+                        registeredClientRepository.findByClientId(SsoTestConfiguration.TEST_CLIENT_ID);
+                assertNotNull(restored);
+                assertEquals(originalTestClient.getClientSettings().getSettings(),
+                        restored.getClientSettings().getSettings());
+            }
+        } finally {
+            if (receiver != null) {
+                receiver.close();
+            }
         }
     }
 
@@ -147,6 +162,127 @@ class SsoLogoutIntegrationTest {
         HttpResponse<String> refreshAfterLogout = requestRefreshToken(client, refreshToken);
         assertEquals(400, refreshAfterLogout.statusCode(), refreshAfterLogout.body());
         assertEquals("invalid_grant", JSON.readTree(refreshAfterLogout.body()).get("error").asString());
+    }
+
+    @Test
+    void logoutWithLatestIdTokenAfterRefreshInvalidatesSessionRevokesAuthorizationAndNotifiesBackchannel()
+            throws Exception {
+        SsoTestClient client = new SsoTestClient(port);
+        JsonNode initialTokens = SsoRefreshTestSupport.obtainTokens(client, "logout-after-refresh");
+        String loginIdToken = initialTokens.get("id_token").asString();
+        String loginRefreshToken = initialTokens.get("refresh_token").asString();
+        String sid = jwtDecoder.decode(loginIdToken).getClaimAsString("sid");
+        assertNotNull(sid);
+        assertFalse(sid.isBlank());
+
+        HttpResponse<String> refresh = requestRefreshToken(client, loginRefreshToken);
+        assertEquals(200, refresh.statusCode(), refresh.body());
+        JsonNode refreshedTokens = JSON.readTree(refresh.body());
+        String latestIdToken = refreshedTokens.get("id_token").asString();
+        String latestRefreshToken = refreshedTokens.get("refresh_token").asString();
+        assertFalse(latestIdToken.isBlank());
+        assertNotEquals(loginIdToken, latestIdToken);
+        assertNotEquals(loginRefreshToken, latestRefreshToken);
+        assertEquals(sid, jwtDecoder.decode(latestIdToken).getClaimAsString("sid"),
+                "refreshed ID token must keep the same session sid");
+        assertTrue(receiver.requests().isEmpty(), "refresh itself must not trigger backchannel logout");
+
+        HttpResponse<String> logout = requestRpInitiatedLogout(client, latestIdToken, "after-refresh-state");
+
+        assertEquals(302, logout.statusCode(), logout.body());
+        assertEquals(POST_LOGOUT_REDIRECT_URI + "?state=after-refresh-state", location(logout));
+
+        SsoTestBackchannelReceiver.ReceivedRequest received = receiver.awaitRequest(1, 5000);
+        Jwt logoutToken = jwtDecoder.decode(received.logoutToken());
+        assertEquals(ISSUER, logoutToken.getClaimAsString("iss"));
+        assertEquals(List.of(SsoTestConfiguration.TEST_CLIENT_ID), logoutToken.getAudience());
+        assertEquals(SsoTestConfiguration.ADMIN_ID, logoutToken.getClaimAsString("sub"));
+        assertEquals(sid, logoutToken.getClaimAsString("sid"));
+
+        HttpResponse<String> refreshAfterLogout = requestRefreshToken(client, latestRefreshToken);
+        assertEquals(400, refreshAfterLogout.statusCode(), refreshAfterLogout.body());
+        assertEquals("invalid_grant", JSON.readTree(refreshAfterLogout.body()).get("error").asString());
+
+        HttpResponse<String> authorizeAfterLogout = client.get(
+                SsoRefreshTestSupport.authorizePath("after-refresh-logout",
+                        SsoRefreshTestSupport.codeChallenge(SsoRefreshTestSupport.CODE_VERIFIER), "S256"),
+                Map.of("Accept", "text/html"));
+        assertEquals(302, authorizeAfterLogout.statusCode(), authorizeAfterLogout.body());
+        assertEquals("/sso/login", redirectPath(authorizeAfterLogout));
+    }
+
+    @Test
+    void logoutWithSupersededIdTokenUsesIdempotentFallbackWithoutRevokingOrNotifying() throws Exception {
+        SsoTestClient client = new SsoTestClient(port);
+        JsonNode initialTokens = SsoRefreshTestSupport.obtainTokens(client, "logout-superseded-id-token");
+        String loginIdToken = initialTokens.get("id_token").asString();
+        String loginRefreshToken = initialTokens.get("refresh_token").asString();
+
+        HttpResponse<String> refresh = requestRefreshToken(client, loginRefreshToken);
+        assertEquals(200, refresh.statusCode(), refresh.body());
+        JsonNode refreshedTokens = JSON.readTree(refresh.body());
+        String latestIdToken = refreshedTokens.get("id_token").asString();
+        String latestRefreshToken = refreshedTokens.get("refresh_token").asString();
+        assertNotEquals(loginIdToken, latestIdToken);
+
+        HttpResponse<String> logout = requestRpInitiatedLogout(client, loginIdToken, "superseded-state");
+
+        assertEquals(302, logout.statusCode(), logout.body());
+        assertEquals(POST_LOGOUT_REDIRECT_URI + "?state=superseded-state", location(logout),
+                "superseded id_token must fall back to exact registered post_logout_redirect_uri with state");
+        assertTrue(receiver.requests().isEmpty(),
+                "superseded id_token logout must not trigger back-channel notification: " + receiver.requests());
+
+        HttpResponse<String> refreshWithLatest = requestRefreshToken(client, latestRefreshToken);
+        assertEquals(200, refreshWithLatest.statusCode(),
+                "superseded id_token logout must not revoke the active authorization: " + refreshWithLatest.body());
+        assertFalse(JSON.readTree(refreshWithLatest.body()).get("refresh_token").asString().isBlank());
+
+        HttpResponse<String> authorizeAfterSupersededLogout = client.get(
+                SsoRefreshTestSupport.authorizePath("after-superseded-logout",
+                        SsoRefreshTestSupport.codeChallenge(SsoRefreshTestSupport.CODE_VERIFIER), "S256"),
+                Map.of("Accept", "text/html"));
+        assertEquals(302, authorizeAfterSupersededLogout.statusCode(), authorizeAfterSupersededLogout.body());
+        assertTrue(location(authorizeAfterSupersededLogout).startsWith(SsoTestConfiguration.TEST_REDIRECT_URI + "?"),
+                "superseded id_token logout must not invalidate the central session: "
+                        + location(authorizeAfterSupersededLogout));
+    }
+
+    @Test
+    void logoutWithoutPostLogoutRedirectUriRedirectsToLoginCompletionAndRevokesAndNotifies() throws Exception {
+        SsoTestClient client = new SsoTestClient(port);
+        JsonNode tokens = SsoRefreshTestSupport.obtainTokens(client, "logout-without-redirect");
+        String idToken = tokens.get("id_token").asString();
+        String refreshToken = tokens.get("refresh_token").asString();
+        String sid = jwtDecoder.decode(idToken).getClaimAsString("sid");
+
+        String path = "/connect/logout?id_token_hint=" + encode(idToken)
+                + "&client_id=" + encode(SsoTestConfiguration.TEST_CLIENT_ID);
+        HttpResponse<String> logout = client.get(path, Map.of("Accept", "text/html"));
+
+        assertEquals(302, logout.statusCode(), logout.body());
+        assertEquals("/sso/login?logout=1", redirectPath(logout));
+
+        SsoTestBackchannelReceiver.ReceivedRequest received = receiver.awaitRequest(1, 5000);
+        Jwt logoutToken = jwtDecoder.decode(received.logoutToken());
+        assertEquals(List.of(SsoTestConfiguration.TEST_CLIENT_ID), logoutToken.getAudience());
+        assertEquals(SsoTestConfiguration.ADMIN_ID, logoutToken.getClaimAsString("sub"));
+        assertEquals(sid, logoutToken.getClaimAsString("sid"));
+
+        HttpResponse<String> refreshAfterLogout = requestRefreshToken(client, refreshToken);
+        assertEquals(400, refreshAfterLogout.statusCode(), refreshAfterLogout.body());
+        assertEquals("invalid_grant", JSON.readTree(refreshAfterLogout.body()).get("error").asString());
+
+        HttpResponse<String> authorizeAfterLogout = client.get(
+                SsoRefreshTestSupport.authorizePath("after-no-redirect-logout",
+                        SsoRefreshTestSupport.codeChallenge(SsoRefreshTestSupport.CODE_VERIFIER), "S256"),
+                Map.of("Accept", "text/html"));
+        assertEquals(302, authorizeAfterLogout.statusCode(), authorizeAfterLogout.body());
+        assertEquals("/sso/login", redirectPath(authorizeAfterLogout));
+
+        HttpResponse<String> completionPage = client.get("/sso/login?logout=1");
+        assertEquals(200, completionPage.statusCode(), completionPage.body());
+        assertTrue(completionPage.body().contains("已退出登录"), completionPage.body());
     }
 
     @Test

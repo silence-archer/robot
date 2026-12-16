@@ -6,6 +6,7 @@ import com.silence.robot.sso.filter.SsoRefreshTokenFilter;
 import com.silence.robot.sso.store.InMemorySsoStore;
 import com.silence.robot.sso.store.SsoStore;
 import com.silence.robot.sso.token.SsoTokenEndpointSuccessHandler;
+import com.silence.robot.sso.testsupport.SsoTestConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.http.MediaType;
@@ -77,6 +78,8 @@ class SsoTokenSupportTest {
         assertEquals(400, response.getStatus());
         assertTrue(response.getContentType().startsWith(MediaType.APPLICATION_JSON_VALUE),
                 response.getContentType());
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+        assertEquals("no-cache", response.getHeader("Pragma"));
         assertEquals("{\"error\":\"invalid_grant\"}", response.getContentAsString());
         verify(authorizationService).remove(authorization);
         assertFalse(chainInvoked.get());
@@ -103,6 +106,8 @@ class SsoTokenSupportTest {
         assertEquals(400, response.getStatus());
         assertTrue(response.getContentType().startsWith(MediaType.APPLICATION_JSON_VALUE),
                 response.getContentType());
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+        assertEquals("no-cache", response.getHeader("Pragma"));
         assertEquals("{\"error\":\"invalid_grant\"}", response.getContentAsString());
         verify(authorizationService).remove(authorization);
         assertFalse(chainInvoked.get());
@@ -225,6 +230,15 @@ class SsoTokenSupportTest {
         assertTrue(expectedRetentionTtl.compareTo(configuredAbsoluteTimeout) > 0);
         verify(store).markRefreshTokenUsed("old-refresh", "auth-3", expectedRetentionTtl);
         verify(store).recordAuthorizationIssuedAt(eq("auth-3"), any(Instant.class), eq(expectedRetentionTtl));
+    }
+
+    @Test
+    void retentionTtlOutlivesRegisteredClientRefreshTokenIdleTtl() {
+        Duration retentionTtl = new SsoProperties().getRefresh().getAbsoluteTimeout().plus(Duration.ofHours(24));
+        Duration refreshTokenIdleTtl = SsoTestConfiguration.TEST_REFRESH_TOKEN_TTL;
+
+        assertTrue(retentionTtl.compareTo(refreshTokenIdleTtl) > 0,
+                "retention TTL " + retentionTtl + " must exceed refresh token idle TTL " + refreshTokenIdleTtl);
     }
 
     @Test

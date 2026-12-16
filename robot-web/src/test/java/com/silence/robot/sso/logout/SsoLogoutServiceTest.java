@@ -8,6 +8,7 @@ import com.silence.robot.sso.config.SsoKeyConfiguration;
 import com.silence.robot.sso.config.SsoProperties;
 import com.silence.robot.sso.store.SsoStore;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -22,6 +23,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,8 +35,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -69,7 +76,11 @@ class SsoLogoutServiceTest {
     private final Executor directExecutor = Runnable::run;
 
     private SsoLogoutService service() {
-        return new SsoLogoutService(store, authorizationService, clientDirectory, tokenFactory, httpClient,
+        return service(httpClient);
+    }
+
+    private SsoLogoutService service(SsoLogoutHttpClient logoutHttpClient) {
+        return new SsoLogoutService(store, authorizationService, clientDirectory, tokenFactory, logoutHttpClient,
                 properties, directExecutor);
     }
 
@@ -133,6 +144,59 @@ class SsoLogoutServiceTest {
         assertEquals(Set.of("http://localhost:9001/backchannel-a", "http://localhost:9001/backchannel-b"),
                 httpClient.sentUris());
         verify(store).deleteSessionData("sid-3");
+    }
+
+    @Test
+    void deletesSessionDataAfterCollectingTargetsAndBeforeNotificationsSkippingClientsWithoutUri() throws Exception {
+        RegisteredClient clientA = registeredClient("client-a", "http://localhost:9001/backchannel-a");
+        RegisteredClient clientWithoutUri = registeredClient("client-no-uri", null);
+        RegisteredClient clientB = registeredClient("client-b", "http://localhost:9001/backchannel-b");
+        OAuth2Authorization authorization = mock(OAuth2Authorization.class);
+        when(store.findSessionAuthorizations("sid-4")).thenReturn(Set.of("auth-4"));
+        when(authorizationService.findById("auth-4")).thenReturn(authorization);
+        when(store.findSessionClients("sid-4"))
+                .thenReturn(new LinkedHashSet<>(List.of("client-a", "client-no-uri", "client-b")));
+        when(clientDirectory.findByClientId("client-a")).thenReturn(Optional.of(clientA));
+        when(clientDirectory.findByClientId("client-no-uri")).thenReturn(Optional.of(clientWithoutUri));
+        when(clientDirectory.findByClientId("client-b")).thenReturn(Optional.of(clientB));
+        SsoLogoutHttpClient httpClientMock = mock(SsoLogoutHttpClient.class);
+
+        service(httpClientMock).logout("sid-4", "100000");
+
+        InOrder order = inOrder(store, authorizationService, clientDirectory, httpClientMock);
+        order.verify(store).findSessionAuthorizations("sid-4");
+        order.verify(authorizationService).findById("auth-4");
+        order.verify(authorizationService).remove(authorization);
+        order.verify(store).findSessionClients("sid-4");
+        order.verify(clientDirectory).findByClientId("client-a");
+        order.verify(clientDirectory).findByClientId("client-no-uri");
+        order.verify(clientDirectory).findByClientId("client-b");
+        order.verify(store).deleteSessionData("sid-4");
+        order.verify(httpClientMock).postLogoutToken(eq("http://localhost:9001/backchannel-a"), anyString());
+        order.verify(httpClientMock).postLogoutToken(eq("http://localhost:9001/backchannel-b"), anyString());
+        verify(httpClientMock, times(2)).postLogoutToken(anyString(), anyString());
+    }
+
+    @Test
+    void deletesSessionDataEvenWhenNotificationFails() throws Exception {
+        RegisteredClient clientA = registeredClient("client-a", "http://localhost:9001/backchannel-a");
+        OAuth2Authorization authorization = mock(OAuth2Authorization.class);
+        when(store.findSessionAuthorizations("sid-5")).thenReturn(Set.of("auth-5"));
+        when(authorizationService.findById("auth-5")).thenReturn(authorization);
+        when(store.findSessionClients("sid-5")).thenReturn(Set.of("client-a"));
+        when(clientDirectory.findByClientId("client-a")).thenReturn(Optional.of(clientA));
+        SsoLogoutHttpClient failingHttpClient = mock(SsoLogoutHttpClient.class);
+        doThrow(new IOException("simulated failure")).when(failingHttpClient)
+                .postLogoutToken(anyString(), anyString());
+
+        assertDoesNotThrow(() -> service(failingHttpClient).logout("sid-5", "100000"));
+
+        InOrder order = inOrder(store, failingHttpClient);
+        order.verify(store).findSessionAuthorizations("sid-5");
+        order.verify(store).findSessionClients("sid-5");
+        order.verify(store).deleteSessionData("sid-5");
+        order.verify(failingHttpClient).postLogoutToken(eq("http://localhost:9001/backchannel-a"), anyString());
+        verify(authorizationService).remove(authorization);
     }
 
     @Test

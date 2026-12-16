@@ -22,9 +22,11 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
+import org.yaml.snakeyaml.Yaml;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -146,6 +148,22 @@ class SsoJdbcConfigurationTest {
         AuthorizationServerSettings settings = configuration.authorizationServerSettings(properties);
 
         assertEquals("https://sso.example.com", settings.getIssuer());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void applicationMysqlDatasourceUrlsIncludeRequiredTimeInstantParameters() throws Exception {
+        String yaml = new ClassPathResource("application-mysql.yml").getContentAsString(StandardCharsets.UTF_8);
+        Map<String, Object> root = new Yaml().load(yaml);
+        Map<String, Object> spring = (Map<String, Object>) root.get("spring");
+        Map<String, Object> datasource = (Map<String, Object>) spring.get("datasource");
+        Map<String, Object> write = (Map<String, Object>) datasource.get("write");
+        Map<String, Object> read = (Map<String, Object>) datasource.get("read");
+        String requiredParams =
+                "?preserveInstants=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true";
+
+        assertEquals("jdbc:mysql://local.silence.com:3307/robot" + requiredParams, write.get("url"));
+        assertEquals("jdbc:mysql://local.silence.com:3308/robot" + requiredParams, read.get("url"));
     }
 
     @Test

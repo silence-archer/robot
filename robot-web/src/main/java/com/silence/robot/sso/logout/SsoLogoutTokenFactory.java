@@ -34,6 +34,8 @@ public class SsoLogoutTokenFactory {
 
     public String create(String subject, String sid, String clientId) {
         Assert.hasText(clientId, "clientId cannot be blank");
+        Assert.isTrue(StringUtils.hasText(subject) || StringUtils.hasText(sid),
+                "subject and sid cannot both be blank in a back-channel logout token");
         Instant issuedAt = Instant.now();
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
                 .issuer(properties.getIssuer())

@@ -11,6 +11,7 @@ import com.silence.robot.sso.logout.SsoLogoutHandler;
 import com.silence.robot.sso.logout.SsoLogoutHttpClient;
 import com.silence.robot.sso.logout.SsoLogoutService;
 import com.silence.robot.sso.logout.SsoLogoutTokenFactory;
+import com.silence.robot.sso.logout.SsoOidcLogoutSuccessHandler;
 import com.silence.robot.sso.logout.SsoSessionIdHasher;
 import com.silence.robot.sso.session.SsoLoginSuccessHandler;
 import com.silence.robot.sso.store.SsoStore;
@@ -31,7 +32,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
-import org.springframework.security.oauth2.server.authorization.oidc.web.authentication.OidcLogoutAuthenticationSuccessHandler;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
@@ -138,8 +138,7 @@ public class SsoSecurityConfiguration {
         OAuth2AuthorizationServerConfigurer authorizationServer = new OAuth2AuthorizationServerConfigurer();
         MediaTypeRequestMatcher htmlRequestMatcher = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
         htmlRequestMatcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
-        OidcLogoutAuthenticationSuccessHandler logoutSuccessHandler = new OidcLogoutAuthenticationSuccessHandler();
-        logoutSuccessHandler.setLogoutHandler(ssoLogoutHandler);
+        SsoOidcLogoutSuccessHandler logoutSuccessHandler = new SsoOidcLogoutSuccessHandler(ssoLogoutHandler);
         http
                 .securityMatcher(authorizationServer.getEndpointsMatcher())
                 .with(authorizationServer, server -> server

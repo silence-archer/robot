@@ -94,6 +94,8 @@ public class SsoRefreshTokenFilter extends OncePerRequestFilter {
     private static void writeInvalidGrant(HttpServletResponse response) throws IOException {
         response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
         response.setContentType("application/json");
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("Pragma", "no-cache");
         response.getWriter().write(INVALID_GRANT_BODY);
     }
 }

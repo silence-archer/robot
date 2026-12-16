@@ -25,12 +25,17 @@ import java.time.Instant;
  * 并以授权首次签发时间（setIfAbsent）记录绝对有效期；随后委托 Spring Authorization Server 默认处理器输出响应。
  * 两处写入的 TTL 均为存储保留时长（配置的绝对有效期 + 固定宽限），而非绝对有效期窗口本身，
  * 以确保绝对到期后标记键仍然存在，让 {@code isAuthorizationExpired} 能依据签发时间判定到期并拒绝刷新。
+ * 不变量：{@link #RETENTION_GRACE}（24 小时）必须大于所有已注册客户端配置的 refresh_token 空闲有效期
+ * （默认模板与测试客户端均为 8 小时），保证“已使用/首次签发时间”标记在 refresh token 因空闲过期前不会先被淘汰。
  */
 public class SsoTokenEndpointSuccessHandler implements AuthenticationSuccessHandler {
 
     private static final String REFRESH_TOKEN_PARAMETER = "refresh_token";
 
-    private static final Duration RETENTION_GRACE = Duration.ofHours(24);
+    /**
+     * 保留宽限：必须大于客户端 refresh token 空闲 TTL（模板/测试配置为 8 小时）。
+     */
+    static final Duration RETENTION_GRACE = Duration.ofHours(24);
 
     private final SsoStore ssoStore;
 

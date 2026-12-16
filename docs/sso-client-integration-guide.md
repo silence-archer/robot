@@ -97,17 +97,20 @@ SSO 专用 Redis 键（由 `RedisSsoStore` 统一管理）：`sso:captcha:{captc
 
 `token_settings` 关键键值：`settings.token.id-token-signature-algorithm` = RS256；`settings.token.access-token-time-to-live` = `PT15M`；`settings.token.refresh-token-time-to-live` = `PT8H`；`settings.token.authorization-code-time-to-live` = `PT5M`；`settings.token.reuse-refresh-tokens` = `false`（每次刷新轮换 refresh token，旧 token 重放会吊销整条授权）；`settings.token.access-token-format` = `self-contained`。
 
-启动校验（`SsoClientValidator`，任一不满足将启动失败并输出明确错误）：
+启动校验（`SsoClientValidator`，任一不满足将启动失败并输出包含 `client_id` 与字段名的明确错误）：
 
 - 存在重复 `client_id`；
+- 未启用 PKCE（`client_settings.isRequireProofKey` / `settings.client.require-proof-key` 不为 `true`）；
+- `scopes` 未包含 `openid`；
+- `authorization_grant_types` 未同时包含 `authorization_code` 与 `refresh_token`；
 - 任一 `redirect_uri`、`post_logout_redirect_uri`、`backchannel_logout_uri` 含 `*` 通配符；
-- `issuer` 不是本地地址（非 `http://localhost` / `http://127.0.0.1`）时，上述任一 URI 不是 `https://` 开头。
+- `issuer` 不是本地地址（非 `http://localhost` / `http://127.0.0.1`）时，上述任一 URI 的协议不是 HTTPS（协议判断大小写不敏感，如 `HTTPS://...` 视为 HTTPS；无法解析的畸形 URI 同样校验失败）。
 
 ### 1.2 表结构与初始化脚本
 
 授权服务器使用 Spring Authorization Server 标准 JDBC 表：`oauth2_registered_client`、`oauth2_authorization`、`oauth2_authorization_consent`，固定读写主写库 `writeDataSource`。
 
-- MySQL 生产建表脚本：`robot-web/src/main/resources/db/sso/schema-mysql.sql`（注意脚本头部要求 MySQL JDBC URL 增加 `preserveInstants=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`，避免授权记录时间偏差）。
+- MySQL 生产建表脚本：`robot-web/src/main/resources/db/sso/schema-mysql.sql`（脚本头部要求 MySQL JDBC URL 增加 `preserveInstants=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`，避免授权记录时间偏差；本仓库 `application-mysql.yml` 的写库/读库 URL 已按此配置，自建环境请保持一致）。
 - H2 测试建表脚本：`robot-web/src/main/resources/db/sso/schema-h2.sql`。
 - 客户端注册模板：`robot-web/src/main/resources/db/sso/seed-client-template.sql`。
 
@@ -131,7 +134,7 @@ String stored = "{bcrypt}" + new BCryptPasswordEncoder().encode(rawSecret);
 ```
 
 3. 执行生成后的 `INSERT` 到主写库；`seed-client-template.sql` 中 `client_settings`/`token_settings` 的 `@class` 字段是 Spring Authorization Server JDBC 反序列化所需的固定结构，**不要删除或改写**，只替换 `${...}` 占位符。
-4. 重启 `robot-web` 触发启动校验。若配置了通配符、非 HTTPS 生产地址或重复 `client_id`，应用会启动失败并在日志中给出具体 `client_id` 与非法 URI。
+4. 重启 `robot-web` 触发启动校验。若配置了通配符、非 HTTPS 生产地址、重复 `client_id`、未启用 PKCE、缺少 `openid` scope 或缺少 `authorization_code`/`refresh_token` 授权类型，应用会启动失败并在日志中给出具体 `client_id`、字段名与非法值。
 5. 建议生产密钥使用 URL 安全的随机字符集（如 `[A-Za-z0-9_-]`，长度 ≥ 32），避免 HTTP Basic 中特殊字符的表单编码歧义。
 
 注册完成后，业务系统可通过 `GET ${issuer}/.well-known/openid-configuration` 确认端点，通过 `GET ${issuer}/oauth2/jwks` 获取验签公钥（响应 `kid` 应与 `SSO_KEY_ID` 一致）。
@@ -229,7 +232,7 @@ grant_type=authorization_code
      - `role_no` = `TUser.ROLE_NO`
      - `sid` = 中心会话标识（值为原始 `SSO_SESSION` 会话 ID 的 SHA-256 Base64URL 无填充哈希；与 Back-Channel Logout `logout_token` 的 `sid` 完全一致）
    - access token 与 `/userinfo` 返回同一组 `sub/preferred_username/name/role_no`，不包含密码、IP 等敏感信息；业务系统只信任验签后的声明，不要仅凭 access token 字符串内容做权限判断。
-7. 建立业务系统本地会话：登录成功后**更换新的本地会话 ID**（防会话固定），将 `sub/preferred_username/name/role_no`、`sid`、用于登出的 `id_token`（或至少 `sub`/`sid`）等存入服务端会话；向浏览器下发业务系统自己的 HttpOnly 会话 Cookie（生产 `Secure`，建议 `SameSite=Lax`，独立 Cookie 名称）。不要将 `client_secret`、refresh token 返回给浏览器；access token/refresh token 保存在服务端（如加密存储），不要放入 URL、localStorage 或日志。最后 302 回业务前端目标页面。
+7. 建立业务系统本地会话：登录成功后**更换新的本地会话 ID**（防会话固定），将 `sub/preferred_username/name/role_no`、`sid`，以及**最新**的 `id_token` 等存入服务端会话。必须保存每次 token/refresh 响应中最新返回的 `id_token` 并在刷新时同步更新；仅保存 `sub`/`sid` 不足以发起 `/connect/logout`，后续登出必须以最新 `id_token` 作为 `id_token_hint`。向浏览器下发业务系统自己的 HttpOnly 会话 Cookie（生产 `Secure`，建议 `SameSite=Lax`，独立 Cookie 名称）。不要将 `client_secret`、refresh token 返回给浏览器；access token/refresh token 保存在服务端（如加密存储），不要放入 URL、localStorage 或日志。最后 302 回业务前端目标页面。
 
 ---
 
@@ -238,7 +241,7 @@ grant_type=authorization_code
 ### 3.1 普通业务接口使用本地会话
 
 - 业务系统自身的业务接口只依赖业务系统本地 HttpOnly 会话 Cookie 判断登录状态，不要求每个请求携带 access token，也不直接依赖授权服务器可用性。
-- 会话中保存 `sub`、`preferred_username`、`name`、`role_no`、`sid`、登录时间，以及服务端持有的 `id_token`/`refresh_token`（如需要刷新）。
+- 会话中保存 `sub`、`preferred_username`、`name`、`role_no`、`sid`、登录时间，以及服务端持有的**最新** `id_token`/`refresh_token`（每次刷新后两者都必须更新，最新 `id_token` 用于后续登出）。
 - 本地会话也应设置合理空闲/绝对超时，并与中心会话超时（空闲 8h / 绝对 24h）协调。
 
 ### 3.2 access token 的用途
@@ -257,7 +260,7 @@ Authorization: Bearer ${access_token}
 
 ### 3.3 refresh token 轮换与失败兜底
 
-- refresh token 空闲有效期 8 小时、绝对有效期 24 小时（`silence.sso.refresh.absolute-timeout` / `SSO_REFRESH_ABSOLUTE_TIMEOUT` 可配置）；启用轮换（`settings.token.reuse-refresh-tokens=false`），每次刷新都会返回新的 `refresh_token`，旧 refresh token 立即失效。
+- refresh token 空闲有效期 8 小时、绝对有效期 24 小时（`silence.sso.refresh.absolute-timeout` / `SSO_REFRESH_ABSOLUTE_TIMEOUT` 可配置）；启用轮换（`settings.token.reuse-refresh-tokens=false`），每次刷新都会返回新的 `refresh_token` 与新的 `id_token`，旧 refresh token 立即失效，授权记录中保存的 ID token 也会被替换为最新值。
 - 刷新请求（服务端调用）：
 
 ```http
@@ -269,7 +272,7 @@ grant_type=refresh_token
 &refresh_token=${当前保存的 refresh_token}
 ```
 
-  成功响应会返回新的 `access_token`、`refresh_token`（以及 `id_token`）。业务系统必须在本地会话中**原子替换**为新 refresh token，避免并发刷新导致旧 token 被再次使用。
+  成功响应会返回新的 `access_token`、`refresh_token` 与新的 `id_token`。业务系统必须在本地会话中**原子替换**为新 refresh token，**并同时把保存的 `id_token` 原子更新为本次响应中的最新 `id_token`**，避免并发刷新导致旧 token 被再次使用，或登出时仍传入已被替换的旧 ID token（旧 ID token 会被判定为 `invalid_token`，导致登出静默失效）。
 
 - 重放检测：如果一个已被使用过的旧 refresh token 再次被提交，授权服务器会返回 `400 application/json {"error":"invalid_grant"}`，并**删除整条授权记录**（其最新 refresh token 也随即失效）。超出绝对有效期（默认 24 小时）的 refresh token 同样返回 `invalid_grant` 并删除授权。
 - 失败兜底：刷新返回 `invalid_grant`（或其他刷新失败，如授权已被中心登出吊销、refresh token 过期/重放、`invalid_client` 等）时，业务系统必须：
@@ -288,34 +291,45 @@ grant_type=refresh_token
 
 1. 用户在业务系统点击退出，浏览器访问业务系统 `GET /sso/logout`：
    - 业务系统销毁本地服务端会话、清除业务会话 Cookie；
-   - 取出登录时保存的 `id_token`（以及可选的 `state` 随机值）；
+   - 取出**最新保存的** `id_token`（登录响应或最近一次 refresh 响应返回的 `id_token`；每次刷新后必须更新存储，不能使用登录时的旧值）以及可选的 `state` 随机值；
    - 302 到授权服务器：
 
 ```
 ${issuer}/connect/logout
-  ?id_token_hint=${urlencode(登录时保存的 ID token)}
+  ?id_token_hint=${urlencode(最新保存的 ID token)}
   &client_id=${urlencode(client_id)}
   &post_logout_redirect_uri=${urlencode(已注册的精确 post_logout_redirect_uri)}
   &state=${urlencode(可选 state)}
 ```
 
    参数要求：
-   - `id_token_hint`：必需，使用该业务系统登录获得的 ID token；授权服务器用它识别 `sid`、`sub` 与对应授权记录；
+   - `id_token_hint`：必需，必须是**最新**的 ID token（登录响应或最近一次 refresh 响应返回的那一个）；授权服务器按授权记录中保存的 `oidc_id_token_value` 精确查找，每次刷新都会替换为新的 ID token，旧 ID token 会被判定为 `invalid_token`，无法完成中心登出与 Back-Channel Logout；
    - `client_id`：建议必传，与 ID token 的 `aud` 必须一致；
-   - `post_logout_redirect_uri`：可选但推荐传；必须与注册的 `post_logout_redirect_uris` 中某一项**精确匹配**，否则返回 400 且不重定向；
+   - `post_logout_redirect_uri`：可选但推荐传；提供时必须与注册的 `post_logout_redirect_uris` 中某一项**精确匹配**，否则返回 400 且不重定向；省略或为空时仅在 `id_token_hint` 有效的前提下完成中心登出并 302 到 `/sso/login?logout=1`（不会跳转到旧 Shiro 链路），建议始终显式传递已注册地址；
    - `state`：可选，授权服务器会原样附加到最终重定向地址。
 
-业务后端示例：
+业务后端示例（使用 `request.getSession(false)` 避免在登出端点创建新会话，并处理会话或 `idToken` 缺失的情况）：
 
 ```java
 @GetMapping("/sso/logout")
-public ResponseEntity<Void> logout(HttpSession session) {
+public ResponseEntity<Void> logout(HttpServletRequest request) {
+    HttpSession session = request.getSession(false);
+    if (session == null) {
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create("/sso/login"))
+                .build();
+    }
     String idToken = (String) session.getAttribute("ID_TOKEN");
-    String sid = (String) session.getAttribute("SID");
-    // 1) 清理业务本地会话与本地 sid 索引；真实项目还应使 HttpSession 失效并清除业务 Cookie
+    // 1) 清理业务本地会话与本地 sid 索引；真实项目还应清除业务会话 Cookie
     localSubSessions.invalidateBySessionId(session.getId());
     session.invalidate();
 
+    if (idToken == null || idToken.isBlank()) {
+        // 缺少最新 id_token 时无法构造 /connect/logout；本地会话已清理，直接回到业务登录入口
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create("/sso/login"))
+                .build();
+    }
     String state = UUID.randomUUID().toString();
     String redirect = UriComponentsBuilder.fromUriString(issuer + "/connect/logout")
             .queryParam("id_token_hint", idToken)
@@ -331,7 +345,7 @@ public ResponseEntity<Void> logout(HttpSession session) {
 
 ### 4.2 授权服务器处理
 
-1. 校验登出请求：`id_token_hint` 对应未失效授权、`client_id` 与 ID token 一致、`post_logout_redirect_uri` 精确匹配注册值。未注册/外部地址的 `post_logout_redirect_uri` 返回 400，不会重定向到外部地址，也不会使当前中心会话失效。
+1. 校验登出请求：`id_token_hint` 必须与授权记录中当前保存的（最新）ID token 精确匹配且授权未失效、`client_id` 与 ID token 一致；若提供了 `post_logout_redirect_uri`，必须精确匹配注册值，未注册/外部地址返回 400，不会重定向到外部地址，也不会使当前中心会话失效。缺少 `post_logout_redirect_uri` 时仅在 `id_token_hint` 有效时允许，成功登出后 302 到 `/sso/login?logout=1`。
 2. 使中心会话失效：删除该会话在 Spring Session / Redis 中的中心会话数据（`SSO_SESSION` 失效）；之后任何业务系统访问 `/oauth2/authorize` 都会重新跳转 `/sso/login`。
 3. 吊销授权：按会话关联的 `oauth2_authorization` 记录删除授权（`sso:session:{sid}:authorizations`），该会话签发的 refresh token 全部失效，后续刷新返回 `invalid_grant`。
 4. Back-Channel Logout 通知：根据 `sso:session:{sid}:clients` 找到该中心会话曾授权过的客户端，对所有配置了 `settings.client.backchannel-logout-uri` 的目标**异步并行**发送通知（虚拟线程执行器），不阻塞浏览器跳转：
@@ -341,11 +355,12 @@ public ResponseEntity<Void> logout(HttpSession session) {
    - 单个目标失败仅记录错误日志，不影响其他目标，也不改变浏览器重定向结果；
    - 若会话关联客户端集合缺失（如历史/异常数据），会退化为向**所有**配置了 `backchannel_logout_uri` 的客户端广播，确保不漏发；
    - 若某业务系统通知失败，其本地会话未被销毁时，下次刷新 token 会因授权已吊销收到 `invalid_grant`，应主动清理本地会话作为兜底。
-5. 浏览器跳转：校验与处理后 302 到请求的 `post_logout_redirect_uri`，若携带 `state` 则附加 `state` 参数；未传 `post_logout_redirect_uri` 时显示/跳转中心登出完成结果。业务系统落地页返回已登出提示。
+5. 浏览器跳转：校验与处理后，若提供了 `post_logout_redirect_uri`，302 到该地址，若携带 `state` 则附加 `state` 参数；若未提供或为空字符串，302 到授权服务器 `/sso/login?logout=1`（登录页显示“已退出登录”），不会跳转到旧 Shiro 处理的 `/`。业务系统落地页返回已登出提示。
 
 ### 4.3 重复登出与中心 `/sso/logout`
 
 - 重复调用 `/connect/logout`（例如用户刷新登出地址或重复点击）：首次登出后授权记录已删除，再次携带同一 `id_token_hint` 时 SAS 判定 `invalid_token`；若请求同时提供了已注册 `client_id` 与精确匹配的 `post_logout_redirect_uri`，`SsoLogoutEndpointFailureHandler` 会按幂等登出返回 302 到该 `post_logout_redirect_uri`（保留 `state`）。缺少 `id_token_hint`、`client_id` 或 `post_logout_redirect_uri` 不匹配时保持 400，绝不重定向到未注册地址。
+- 使用被替换的旧 `id_token_hint` 登出（例如 refresh 后仍传入登录时的 ID token）：SAS 同样判定 `invalid_token`。若同时提供了已注册 `client_id` 与精确匹配的 `post_logout_redirect_uri`，也会走上述幂等回退返回 302 到该地址（保留 `state`），但**不会**吊销授权、不会使中心会话失效、也不会发送 Back-Channel Logout；授权服务器会记录 WARN 日志（包含 `client_id` 与 ID token 的 SHA-256 非可逆指纹前缀和长度，不输出完整 JWT）便于排查。因此业务系统必须在每次刷新后更新保存的 `id_token`，并用最新 `id_token` 发起登出。
 - 授权服务器中心入口 `GET /sso/logout`：已认证且存在中心会话时执行同样的授权吊销、会话数据删除、Back-Channel Logout 通知并使中心会话失效，随后固定 302 到 `/sso/login?logout=1`；未登录或重复访问同样幂等 302 到 `/sso/login?logout=1`。业务系统通常使用 `/connect/logout` 发起携带 `id_token_hint` 的 RP 登出，`/sso/logout` 用于中心登录页/管理入口。
 
 ---
@@ -458,7 +473,7 @@ public class BackChannelLogoutConfig {
 
 - `BackChannelLogoutService` 注入的 `JwtDecoder` 请指向 5.1 的 `logoutTokenDecoder`（若应用内还有其它 `JwtDecoder` Bean，请加 `@Qualifier` 区分）。
 - `NimbusJwtDecoder.withJwkSetUri(...)` 默认通过 Nimbus `RemoteJWKSet` 缓存公钥；建议在业务系统侧对 JWKS 做 5~10 分钟缓存，并支持遇到未知 `kid` 时刷新一次（SAS 轮换密钥时 `kid` 会变化）。
-- 不要使用 `JwtDecoders.fromIssuerLocation` 之外的方式信任 `jku`/`x5u` 等 JWT 头部自带地址；只信任配置的 `issuer` 对应的 JWKS 地址。
+- 验签公钥只从配置的 `issuer` 对应的 JWKS 地址解析（通过 `issuer` 的 `/.well-known/openid-configuration` 发现 `jwks_uri`，或直接使用 `${issuer}/oauth2/jwks`）；绝不跟随 JWT 头部中的 `jku`、`x5u`、`jwk` 等自带地址或内嵌公钥。
 - `JwtTimestampValidator(Duration.ofMinutes(2))` 校验 `exp`/`nbf`；`iat` 的 2 分钟窗口由 `BackChannelLogoutClaimsValidator` 显式校验（要求 `iat` 必填且与当前时间差绝对值 ≤ 2 分钟）。
 
 ### 5.2 `jti` 去重、按 `sub`/`sid` 销毁本地会话
@@ -717,9 +732,9 @@ Payload：
 
 | 现象/错误 | 可能原因 | 处理方式 |
 | --- | --- | --- |
-| 刷新 token 返回 `400 {"error":"invalid_grant"}` | refresh token 已被使用过（轮换后旧 token 重放，整条授权已被吊销）；refresh token 超过空闲 8 小时或绝对 24 小时（`SSO_REFRESH_ABSOLUTE_TIMEOUT`）；中心已登出导致授权被删除；token 对应授权已失效 | 不要重试旧 refresh token；业务系统立即清理本地会话并跳转 `/sso/login` 重新登录；确保每次刷新后原子替换保存的新 refresh token，避免并发刷新使用同一个旧 token |
+| 刷新 token 返回 `400 {"error":"invalid_grant"}` | refresh token 已被使用过（轮换后旧 token 重放，整条授权已被吊销）；refresh token 超过空闲 8 小时或绝对 24 小时（`SSO_REFRESH_ABSOLUTE_TIMEOUT`）；中心已登出导致授权被删除；token 对应授权已失效 | 不要重试旧 refresh token；业务系统立即清理本地会话并跳转 `/sso/login` 重新登录；确保每次刷新后原子替换保存的新 refresh token 并同步更新保存的最新 `id_token`，避免并发刷新使用同一个旧 token |
 | 授权码换 token 返回 `invalid_grant` | 授权码超过 5 分钟、被重复使用、随请求的 `redirect_uri` 与授权请求不一致、`code_verifier` 与授权请求的 `code_challenge` 不匹配，或 code 已因安全策略失效 | 重新发起完整授权流程；核对授权与换 token 两处 `redirect_uri` 完全一致；核对保存的 `code_verifier` 未重新生成且 URL 编码正确；授权码只使用一次 |
-| 客户端认证失败 `invalid_client` | `client_secret` 明文与数据库中 `{bcrypt}` 哈希不匹配；数据库保存的是 BCrypt 哈希但缺少 `{bcrypt}` 前缀；HTTP Basic 编码错误（`client_id:client_secret` 先按 RFC 6749 §2.3.1 表单编码再 Base64，或使用了非 URL-safe 字符的密钥）；`client_authentication_methods` 不是 `client_secret_basic` | 用 `BCryptPasswordEncoder.matches(raw, hashWithoutBracePrefix?)` 验证哈希，确认数据库值为 `{bcrypt}$2a$...`；使用 URL-safe 密钥；确认 Authorization 头为 `Basic base64(client_id:client_secret)` |
+| 客户端认证失败 `invalid_client` | `client_secret` 明文与数据库中 BCrypt 哈希不匹配；数据库保存的是裸 BCrypt 哈希但缺少 `{bcrypt}` 前缀；HTTP Basic 编码错误（`client_id:client_secret` 先按 RFC 6749 §2.3.1 表单编码再 Base64，或使用了非 URL-safe 字符的密钥）；`client_authentication_methods` 不是 `client_secret_basic` | 服务端使用 `DelegatingPasswordEncoder` 按前缀选择编码器，数据库值必须是 `"{bcrypt}" + new BCryptPasswordEncoder().encode(raw)` 的形式（即 `{bcrypt}$2a$...`）；若自行用裸 `BCryptPasswordEncoder` 校验，必须先去掉存储值的 `{bcrypt}` 前缀再调用 `matches(raw, hashWithoutPrefix)`，不要直接对带前缀字符串调用 `matches`；使用 URL-safe 密钥；确认 Authorization 头为 `Basic base64(client_id:client_secret)` |
 | 授权端点返回 400 或重定向 `error=invalid_request`，提示 `redirect_uri` 不匹配 | `redirect_uri` 未注册、多了/少了末尾斜杠、域名/端口/协议不一致、包含未注册查询参数、使用通配符（启动校验已拒绝）；请求未按注册值精确 URL 编码 | 严格使用注册值逐字符匹配，授权请求、token 请求两处保持一致；检查 `post_logout_redirect_uri` 同理；查看启动日志确认无通配符/非 HTTPS 配置 |
 | PKCE 校验失败 | 授权请求缺少 `code_challenge`/`code_challenge_method`，或方法为 `plain`（授权服务器强制 S256）；`code_challenge` 不是 `BASE64URL(SHA-256(code_verifier))` 且无填充；`code_verifier` 长度不足 43 或含非法字符；回调换 token 与授权请求使用了不同 verifier | 始终使用 `code_challenge_method=S256`；在业务后端生成并保存 43~128 位高熵 verifier，授权与换 token 使用同一个值；确认 `code_challenge` 为无 `=` 填充的 Base64URL；更新 `state` 存储时不要覆盖 verifier |
 | 登录/登出后 Cookie 丢失或跨站未携带 | 生产使用 HTTP 而 Cookie 设为 `Secure`；或 `SSO_SESSION` 的 `Secure=false` 在 HTTPS 生产存在安全风险；反向代理后协议/域名不一致；`SameSite=Lax` 下通过跨站 POST 或 iframe 发起 `/connect/logout` 不携带 Cookie；浏览器阻止第三方 Cookie | 生产必须 HTTPS，`SSO_SESSION_COOKIE_SECURE=true`（`SSO_SESSION_COOKIE_SECURE` 环境变量）；确认 `silence.sso.issuer` 为对外 HTTPS 地址且代理正确转发 Host/协议；登出使用顶层浏览器跳转（`GET /connect/logout`），不要用跨站 POST/iframe；业务系统会话 Cookie 使用独立名称、`HttpOnly; Secure; SameSite=Lax`；本地开发生效的 `cookie-secure=false` 仅用于 `http://localhost` |

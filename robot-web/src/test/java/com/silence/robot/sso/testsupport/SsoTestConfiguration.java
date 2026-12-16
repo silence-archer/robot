@@ -73,6 +73,8 @@ public class SsoTestConfiguration {
 
     public static final String TEST_BACKCHANNEL_LOGOUT_URI = "http://localhost:18002/backchannel-logout";
 
+    public static final Duration TEST_REFRESH_TOKEN_TTL = Duration.ofHours(8);
+
     @Bean(destroyMethod = "shutdown")
     @Primary
     public DataSource writeDataSource() {
@@ -173,7 +175,7 @@ public class SsoTestConfiguration {
                     .tokenSettings(TokenSettings.builder()
                             .authorizationCodeTimeToLive(Duration.ofMinutes(5))
                             .accessTokenTimeToLive(Duration.ofMinutes(15))
-                            .refreshTokenTimeToLive(Duration.ofHours(8))
+                            .refreshTokenTimeToLive(TEST_REFRESH_TOKEN_TTL)
                             .reuseRefreshTokens(false)
                             .accessTokenFormat(OAuth2TokenFormat.SELF_CONTAINED)
                             .idTokenSignatureAlgorithm(SignatureAlgorithm.RS256)

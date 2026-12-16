@@ -16,11 +16,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SsoLogoutTokenFactoryTest {
@@ -95,6 +97,38 @@ class SsoLogoutTokenFactoryTest {
         Instant issuedAt = jwt.getIssuedAt();
         Instant expiresAt = jwt.getExpiresAt();
         assertEquals(Duration.ofSeconds(45), Duration.between(issuedAt, expiresAt));
+    }
+
+    @Test
+    void rejectsTokenWhenSubjectAndSidAreBothBlank() {
+        SsoProperties properties = testProperties();
+        SsoKeyConfiguration keyConfiguration = new SsoKeyConfiguration();
+        JWKSource<SecurityContext> jwkSource = keyConfiguration.jwkSource(properties);
+        JwtEncoder encoder = keyConfiguration.jwtEncoder(jwkSource);
+        SsoLogoutTokenFactory factory = new SsoLogoutTokenFactory(encoder, properties);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> factory.create(" ", null, "test-client"));
+
+        assertTrue(exception.getMessage().contains("subject and sid"), exception.getMessage());
+    }
+
+    @Test
+    void acceptsTokenWhenOnlySubjectOrOnlySidIsPresent() {
+        SsoProperties properties = testProperties();
+        SsoKeyConfiguration keyConfiguration = new SsoKeyConfiguration();
+        JWKSource<SecurityContext> jwkSource = keyConfiguration.jwkSource(properties);
+        JwtEncoder encoder = keyConfiguration.jwtEncoder(jwkSource);
+        JwtDecoder decoder = keyConfiguration.jwtDecoder(jwkSource);
+        SsoLogoutTokenFactory factory = new SsoLogoutTokenFactory(encoder, properties);
+
+        Jwt subjectOnly = decoder.decode(factory.create("100000", null, "test-client"));
+        assertEquals("100000", subjectOnly.getSubject());
+        assertFalse(subjectOnly.getClaims().containsKey("sid"));
+        Jwt sidOnly = decoder.decode(factory.create(" ", "sid-only", "test-client"));
+        assertNull(sidOnly.getSubject());
+        assertEquals("sid-only", sidOnly.getClaimAsString("sid"));
+        assertDoesNotThrow(() -> factory.create("100000", "", "test-client"));
     }
 
     private static SsoProperties testProperties() {

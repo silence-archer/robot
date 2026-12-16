@@ -61,6 +61,8 @@ class SsoRefreshTokenIntegrationTest {
         HttpResponse<String> replayResponse = requestRefreshToken(client, oldRefreshToken);
         assertEquals(400, replayResponse.statusCode(), replayResponse.body());
         assertJsonContentType(replayResponse);
+        assertEquals("no-store", replayResponse.headers().firstValue("Cache-Control").orElse(""));
+        assertEquals("no-cache", replayResponse.headers().firstValue("Pragma").orElse(""));
         assertEquals("{\"error\":\"invalid_grant\"}", replayResponse.body());
 
         HttpResponse<String> revokedResponse = requestRefreshToken(client, newRefreshToken);

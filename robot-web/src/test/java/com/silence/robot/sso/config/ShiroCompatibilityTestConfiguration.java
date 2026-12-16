@@ -47,7 +47,9 @@ public class ShiroCompatibilityTestConfiguration {
     /**
      * 仅用于兼容性测试的旧链路端点：{@code /protected/ping} 受 Shiro/旧拦截器保护，
      * {@code /verifyCode} 等价于旧 {@code ImageController#getImageCode} 的最小实现。
-     * 标记 {@link TestComponent} 以避免被组件扫描重复注册或与真实 {@code /verifyCode} 冲突。
+     * {@link TestComponent} 是 Spring Boot 的测试组件（元注解为 {@code @Component}），会被
+     * Spring Boot 组件扫描的类型排除过滤器跳过，因此这些端点只在显式导入本测试配置的兼容性测试中注册，
+     * 不会影响其他仅扫描 {@code com.silence.robot.sso} 的 SSO 测试上下文。
      */
     @RestController
     @TestComponent

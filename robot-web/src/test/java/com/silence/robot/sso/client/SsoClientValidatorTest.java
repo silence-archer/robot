@@ -128,6 +128,140 @@ class SsoClientValidatorTest {
     }
 
     @Test
+    void clientWithoutRequireProofKeyFailsValidation() {
+        RegisteredClient client = validGrantsAndScopes("test-id", "no-pkce-client",
+                "https://app-a.example.com/callback")
+                .clientSettings(ClientSettings.builder().requireProofKey(false).build())
+                .build();
+        registeredClientRepository.save(client);
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, validator::validate);
+
+        assertTrue(exception.getMessage().contains("no-pkce-client"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("client_settings"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("require-proof-key"), exception.getMessage());
+    }
+
+    @Test
+    void clientWithoutOpenidScopeFailsValidation() {
+        RegisteredClient client = baseBuilder("test-id", "no-openid-client", "https://app-a.example.com/callback")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+                .scope("profile")
+                .clientSettings(ClientSettings.builder().requireProofKey(true).build())
+                .build();
+        registeredClientRepository.save(client);
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, validator::validate);
+
+        assertTrue(exception.getMessage().contains("no-openid-client"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("scopes"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("openid"), exception.getMessage());
+    }
+
+    @Test
+    void clientWithoutAuthorizationCodeGrantFailsValidation() {
+        RegisteredClient client = baseBuilder("test-id", "no-auth-code-client", "https://app-a.example.com/callback")
+                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+                .scope("openid")
+                .clientSettings(ClientSettings.builder().requireProofKey(true).build())
+                .build();
+        registeredClientRepository.save(client);
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, validator::validate);
+
+        assertTrue(exception.getMessage().contains("no-auth-code-client"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("authorization_grant_types"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("authorization_code"), exception.getMessage());
+    }
+
+    @Test
+    void clientWithoutRefreshTokenGrantFailsValidation() {
+        RegisteredClient client = baseBuilder("test-id", "no-refresh-client", "https://app-a.example.com/callback")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .scope("openid")
+                .clientSettings(ClientSettings.builder().requireProofKey(true).build())
+                .build();
+        registeredClientRepository.save(client);
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, validator::validate);
+
+        assertTrue(exception.getMessage().contains("no-refresh-client"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("authorization_grant_types"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("refresh_token"), exception.getMessage());
+    }
+
+    @Test
+    void wildcardPostLogoutRedirectUriFailsValidation() {
+        registeredClientRepository.save(client("test-id", "wildcard-post-logout-client",
+                "https://app-a.example.com/callback",
+                "https://*.example.com/logged-out", null));
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, validator::validate);
+
+        assertTrue(exception.getMessage().contains("wildcard-post-logout-client"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("post_logout_redirect_uri"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("wildcard"), exception.getMessage());
+    }
+
+    @Test
+    void wildcardBackchannelLogoutUriFailsValidation() {
+        registeredClientRepository.save(client("test-id", "wildcard-backchannel-client",
+                "https://app-a.example.com/callback", null,
+                "https://*.example.com/sso/backchannel-logout"));
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, validator::validate);
+
+        assertTrue(exception.getMessage().contains("wildcard-backchannel-client"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("backchannel_logout_uri"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("wildcard"), exception.getMessage());
+    }
+
+    @Test
+    void nonHttpsPostLogoutRedirectUriFailsValidationForProductionIssuer() {
+        registeredClientRepository.save(client("test-id", "http-post-logout-client",
+                "https://app-a.example.com/callback",
+                "http://app-a.example.com/logged-out", null));
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, validator::validate);
+
+        assertTrue(exception.getMessage().contains("http-post-logout-client"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("post_logout_redirect_uri"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("https"), exception.getMessage());
+    }
+
+    @Test
+    void httpsSchemeCheckIsCaseInsensitive() {
+        registeredClientRepository.save(client("test-id", "uppercase-https-client",
+                "HTTPS://app-a.example.com/callback",
+                "HTTPS://app-a.example.com/logged-out",
+                "HTTPS://app-a.example.com/sso/backchannel-logout"));
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        assertDoesNotThrow(validator::validate);
+    }
+
+    @Test
+    void malformedBackchannelUriFailsValidationCleanly() {
+        registeredClientRepository.save(client("test-id", "malformed-client",
+                "https://app-a.example.com/callback", null, "https://[broken"));
+        SsoClientValidator validator = validator("https://sso.example.com");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, validator::validate);
+
+        assertTrue(exception.getMessage().contains("malformed-client"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("backchannel_logout_uri"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("https"), exception.getMessage());
+    }
+
+    @Test
     void localHttpUrisAreAllowedForLoopbackIssuer() {
         registeredClientRepository.save(client("test-id", "test-client",
                 "http://127.0.0.1:18002/callback", null, null));
@@ -165,23 +299,7 @@ class SsoClientValidatorTest {
 
     private static RegisteredClient client(String id, String clientId,
             String redirectUri, String postLogoutRedirectUri, String backchannelLogoutUri) {
-        RegisteredClient.Builder builder = RegisteredClient.withId(id)
-                .clientId(clientId)
-                .clientSecret("{noop}test-secret")
-                .clientName(clientId)
-                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
-                .redirectUri(redirectUri)
-                .scope("openid")
-                .scope("profile")
-                .tokenSettings(TokenSettings.builder()
-                        .accessTokenTimeToLive(Duration.ofMinutes(15))
-                        .refreshTokenTimeToLive(Duration.ofHours(8))
-                        .reuseRefreshTokens(false)
-                        .authorizationCodeTimeToLive(Duration.ofMinutes(5))
-                        .idTokenSignatureAlgorithm(SignatureAlgorithm.RS256)
-                        .build());
+        RegisteredClient.Builder builder = validGrantsAndScopes(id, clientId, redirectUri);
         if (postLogoutRedirectUri != null) {
             builder.postLogoutRedirectUri(postLogoutRedirectUri);
         }
@@ -190,5 +308,29 @@ class SsoClientValidatorTest {
             clientSettings.setting(SsoClientSettings.BACKCHANNEL_LOGOUT_URI, backchannelLogoutUri);
         }
         return builder.clientSettings(clientSettings.build()).build();
+    }
+
+    private static RegisteredClient.Builder validGrantsAndScopes(String id, String clientId, String redirectUri) {
+        return baseBuilder(id, clientId, redirectUri)
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+                .scope("openid")
+                .scope("profile");
+    }
+
+    private static RegisteredClient.Builder baseBuilder(String id, String clientId, String redirectUri) {
+        return RegisteredClient.withId(id)
+                .clientId(clientId)
+                .clientSecret("{noop}test-secret")
+                .clientName(clientId)
+                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                .redirectUri(redirectUri)
+                .tokenSettings(TokenSettings.builder()
+                        .accessTokenTimeToLive(Duration.ofMinutes(15))
+                        .refreshTokenTimeToLive(Duration.ofHours(8))
+                        .reuseRefreshTokens(false)
+                        .authorizationCodeTimeToLive(Duration.ofMinutes(5))
+                        .idTokenSignatureAlgorithm(SignatureAlgorithm.RS256)
+                        .build());
     }
 }
