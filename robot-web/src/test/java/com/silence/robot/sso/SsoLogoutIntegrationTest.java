@@ -160,12 +160,53 @@ class SsoLogoutIntegrationTest {
         assertTrue(location(first).startsWith(POST_LOGOUT_REDIRECT_URI), location(first));
 
         HttpResponse<String> second = requestRpInitiatedLogout(client, idToken, "second");
-        assertTrue(second.statusCode() == 302 || second.statusCode() == 200,
-                "expected idempotent success, got " + second.statusCode() + " body=" + second.body());
-        if (second.statusCode() == 302) {
-            String secondLocation = location(second);
-            assertTrue(secondLocation.startsWith(POST_LOGOUT_REDIRECT_URI), secondLocation);
-        }
+        assertEquals(302, second.statusCode(),
+                "expected idempotent redirect from failure handler, got " + second.statusCode()
+                        + " body=" + second.body());
+        assertEquals(POST_LOGOUT_REDIRECT_URI + "?state=second", location(second),
+                "idempotent logout must redirect to the exact registered post_logout_redirect_uri with state");
+    }
+
+    @Test
+    void externalPostLogoutRedirectUriIsRejectedWithoutRedirectingToAttacker() throws Exception {
+        SsoTestClient client = new SsoTestClient(port);
+        JsonNode tokens = SsoRefreshTestSupport.obtainTokens(client, "logout-external-redirect");
+        String idToken = tokens.get("id_token").asString();
+
+        HttpResponse<String> logout = requestRpInitiatedLogout(client, idToken,
+                "https://attacker.example/", "attack-state");
+
+        assertEquals(400, logout.statusCode(), logout.body());
+        assertFalse(logout.statusCode() == 302, "must not redirect to external post_logout_redirect_uri");
+        String logoutLocation = location(logout);
+        assertFalse(logoutLocation.contains("attacker.example"),
+                "Location leaks attacker domain: " + logoutLocation);
+        assertTrue(logoutLocation.isBlank(), "failed logout must not set Location: " + logoutLocation);
+
+        HttpResponse<String> authorizeAfterRejectedLogout = client.get(
+                SsoRefreshTestSupport.authorizePath("after-rejected-logout",
+                        SsoRefreshTestSupport.codeChallenge(SsoRefreshTestSupport.CODE_VERIFIER), "S256"),
+                Map.of("Accept", "text/html"));
+        assertEquals(302, authorizeAfterRejectedLogout.statusCode(), authorizeAfterRejectedLogout.body());
+        assertTrue(location(authorizeAfterRejectedLogout).startsWith(SsoTestConfiguration.TEST_REDIRECT_URI + "?"),
+                "rejected logout must not invalidate the central session: "
+                        + location(authorizeAfterRejectedLogout));
+    }
+
+    @Test
+    void unregisteredPostLogoutRedirectUriIsRejectedEvenWithValidIdTokenHint() throws Exception {
+        SsoTestClient client = new SsoTestClient(port);
+        JsonNode tokens = SsoRefreshTestSupport.obtainTokens(client, "logout-unregistered-redirect");
+        String idToken = tokens.get("id_token").asString();
+
+        HttpResponse<String> logout = requestRpInitiatedLogout(client, idToken,
+                "http://localhost:18002/not-registered", "unregistered-state");
+
+        assertEquals(400, logout.statusCode(), logout.body());
+        String logoutLocation = location(logout);
+        assertTrue(logoutLocation.isBlank(), "failed logout must not set Location: " + logoutLocation);
+        assertTrue(receiver.requests().isEmpty(),
+                "rejected logout must not notify backchannel endpoints: " + receiver.requests());
     }
 
     @Test
@@ -233,9 +274,14 @@ class SsoLogoutIntegrationTest {
 
     private HttpResponse<String> requestRpInitiatedLogout(SsoTestClient client, String idToken, String state)
             throws Exception {
+        return requestRpInitiatedLogout(client, idToken, POST_LOGOUT_REDIRECT_URI, state);
+    }
+
+    private HttpResponse<String> requestRpInitiatedLogout(SsoTestClient client, String idToken,
+            String postLogoutRedirectUri, String state) throws Exception {
         String path = "/connect/logout?id_token_hint=" + encode(idToken)
                 + "&client_id=" + encode(SsoTestConfiguration.TEST_CLIENT_ID)
-                + "&post_logout_redirect_uri=" + encode(POST_LOGOUT_REDIRECT_URI)
+                + "&post_logout_redirect_uri=" + encode(postLogoutRedirectUri)
                 + "&state=" + encode(state);
         return client.get(path, Map.of("Accept", "text/html"));
     }
