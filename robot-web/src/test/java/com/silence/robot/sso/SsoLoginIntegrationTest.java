@@ -3,12 +3,17 @@ package com.silence.robot.sso;
 import com.silence.robot.sso.auth.SsoUserDetailsService;
 import com.silence.robot.sso.auth.SsoUserProfile;
 import com.silence.robot.sso.auth.SsoUserProfileService;
+import com.silence.robot.sso.filter.CaptchaValidationFilter;
+import com.silence.robot.sso.store.SsoStore;
 import com.silence.robot.sso.testsupport.SsoTestClient;
 import com.silence.robot.sso.testsupport.SsoTestConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.test.context.ActiveProfiles;
@@ -22,6 +27,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,6 +50,9 @@ class SsoLoginIntegrationTest {
 
     @Autowired
     private SsoUserProfileService userProfileService;
+
+    @Autowired
+    private SsoStore ssoStore;
 
     @Test
     void userDetailsServiceUsesGenericMessageForUnknownUserAndLoadsAdmin() {
@@ -93,7 +102,9 @@ class SsoLoginIntegrationTest {
         assertTrue(setCookies.contains("SSO_SESSION="), setCookies);
         assertTrue(setCookies.contains("HttpOnly"), setCookies);
         assertTrue(setCookies.contains("SameSite=Lax"), setCookies);
+        assertFalse(setCookies.contains("JSESSIONID"), setCookies);
         assertTrue(client.cookie("SSO_SESSION").isPresent());
+        assertTrue(client.cookie("JSESSIONID").isEmpty());
     }
 
     @Test
@@ -233,8 +244,10 @@ class SsoLoginIntegrationTest {
         assertTrue(setCookies.contains("SSO_SESSION="), setCookies);
         assertTrue(setCookies.contains("HttpOnly"), setCookies);
         assertTrue(setCookies.contains("SameSite=Lax"), setCookies);
+        assertFalse(setCookies.contains("JSESSIONID"), setCookies);
         String newSessionId = client.cookie("SSO_SESSION").orElseThrow();
         assertNotEquals(initialSessionId, newSessionId);
+        assertTrue(client.cookie("JSESSIONID").isEmpty());
 
         HttpResponse<String> protectedResponse = client.get("/sso/protected");
         assertNotEquals(302, protectedResponse.statusCode());
@@ -242,6 +255,97 @@ class SsoLoginIntegrationTest {
         HttpResponse<String> successPage = client.get("/sso/login?success=1");
         assertEquals(200, successPage.statusCode());
         assertTrue(successPage.body().contains("登录成功"), successPage.body());
+    }
+
+    @Test
+    void captchaFilterAppliesToEveryLoginPathVariantSpringSecurityMatches() throws Exception {
+        CaptchaValidationFilter filter = new CaptchaValidationFilter(ssoStore);
+        for (String variantPath : List.of("/sso/login", "/sso/login;x=1", "/sso/%6cogin")) {
+            MockHttpServletRequest request = postRequest(variantPath);
+            request.setParameter("captchaId", "missing-captcha");
+            request.setParameter("captchaCode", "WXYZ");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+
+            filter.doFilter(request, response, chain);
+
+            assertEquals(302, response.getStatus(), variantPath);
+            assertEquals("/sso/login?error", response.getRedirectedUrl(), variantPath);
+            assertNull(chain.getRequest(), variantPath);
+        }
+
+        MockFilterChain nonLoginChain = new MockFilterChain();
+        filter.doFilter(postRequest("/sso/captcha"), new MockHttpServletResponse(), nonLoginChain);
+        assertNotNull(nonLoginChain.getRequest(), "POST /sso/captcha must keep flowing through the chain");
+
+        MockHttpServletRequest loginGet = new MockHttpServletRequest("GET", "/sso/login");
+        loginGet.setRequestURI("/sso/login");
+        MockFilterChain loginGetChain = new MockFilterChain();
+        filter.doFilter(loginGet, new MockHttpServletResponse(), loginGetChain);
+        assertNotNull(loginGetChain.getRequest(), "GET /sso/login must keep flowing through the chain");
+    }
+
+    @Test
+    void percentEncodedLoginPostCannotBypassCaptcha() throws Exception {
+        SsoTestClient client = new SsoTestClient(port);
+        String csrf = client.loadLoginPageAndExtractCsrf();
+        String captchaId = client.loadCaptchaId();
+
+        HttpResponse<String> response = client.postForm("/sso/%6cogin",
+                loginForm(csrf, SsoTestConfiguration.ADMIN_USERNAME,
+                        SsoTestConfiguration.ADMIN_PASSWORD, captchaId, "WXYZ"));
+
+        assertEquals(302, response.statusCode(), response.body());
+        assertEquals("/sso/login?error", redirectPath(response));
+        HttpResponse<String> retryWithConsumedCaptcha = client.postForm("/sso/login",
+                loginForm(csrf, SsoTestConfiguration.ADMIN_USERNAME,
+                        SsoTestConfiguration.ADMIN_PASSWORD, captchaId, SsoTestConfiguration.CAPTCHA_ANSWER));
+        assertEquals(302, retryWithConsumedCaptcha.statusCode());
+        assertEquals("/sso/login?error", redirectPath(retryWithConsumedCaptcha));
+        assertNotAuthenticated(client);
+    }
+
+    @Test
+    void percentEncodedLoginPostWithValidCaptchaAuthenticates() throws Exception {
+        SsoTestClient client = new SsoTestClient(port);
+        String csrf = client.loadLoginPageAndExtractCsrf();
+        String captchaId = client.loadCaptchaId();
+
+        HttpResponse<String> response = client.postForm("/sso/%6cogin",
+                loginForm(csrf, SsoTestConfiguration.ADMIN_USERNAME,
+                        SsoTestConfiguration.ADMIN_PASSWORD, captchaId, SsoTestConfiguration.CAPTCHA_ANSWER));
+
+        assertEquals(302, response.statusCode(), response.body());
+        assertEquals("/sso/login?success=1", redirectPath(response));
+        HttpResponse<String> protectedResponse = client.get("/sso/protected");
+        assertNotEquals(302, protectedResponse.statusCode());
+    }
+
+    @Test
+    void matrixParameterLoginPostIsRejectedBeforeAuthentication() throws Exception {
+        SsoTestClient client = new SsoTestClient(port);
+        String csrf = client.loadLoginPageAndExtractCsrf();
+        String captchaId = client.loadCaptchaId();
+
+        HttpResponse<String> response = client.postForm("/sso/login;x=1",
+                loginForm(csrf, SsoTestConfiguration.ADMIN_USERNAME,
+                        SsoTestConfiguration.ADMIN_PASSWORD, captchaId, SsoTestConfiguration.CAPTCHA_ANSWER));
+
+        // 分号路径参数被 Spring Security StrictHttpFirewall 在进入认证过滤链前拒绝，无法绕过验证码
+        assertEquals(400, response.statusCode(), response.body());
+        assertNotAuthenticated(client);
+    }
+
+    private static MockHttpServletRequest postRequest(String uri) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
+        request.setRequestURI(uri);
+        return request;
+    }
+
+    private void assertNotAuthenticated(SsoTestClient client) throws Exception {
+        HttpResponse<String> protectedResponse = client.get("/sso/protected");
+        assertEquals(302, protectedResponse.statusCode());
+        assertTrue(location(protectedResponse).endsWith("/sso/login"), location(protectedResponse));
     }
 
     private LoginAttempt attempt(String username, String password, String captchaCode) throws Exception {

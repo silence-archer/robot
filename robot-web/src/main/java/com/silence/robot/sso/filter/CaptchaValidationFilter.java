@@ -5,6 +5,9 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -12,10 +15,17 @@ import java.io.IOException;
 
 /**
  * 仅在 {@code POST /sso/login} 前校验并一次性消费图形验证码，失败统一重定向到登录失败页。
+ * <p>
+ * 登录处理地址匹配复用 Spring Security 的 {@link PathPatternRequestMatcher}，与
+ * {@code formLogin().loginProcessingUrl("/sso/login")} 语义完全一致：路径经解码并去除矩阵参数后比较，
+ * 避免通过 {@code /sso/login;x=1} 或 {@code /sso/%6cogin} 等变体绕过验证码。
  */
 public class CaptchaValidationFilter extends OncePerRequestFilter {
 
     private static final String LOGIN_PATH = "/sso/login";
+
+    private static final RequestMatcher LOGIN_PROCESSING_REQUEST =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN_PATH);
 
     private static final String CAPTCHA_ID_PARAMETER = "captchaId";
 
@@ -31,7 +41,7 @@ public class CaptchaValidationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !("POST".equalsIgnoreCase(request.getMethod()) && LOGIN_PATH.equals(pathWithinApplication(request)));
+        return !LOGIN_PROCESSING_REQUEST.matches(request);
     }
 
     @Override
@@ -45,14 +55,5 @@ public class CaptchaValidationFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
-    }
-
-    private static String pathWithinApplication(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        String contextPath = request.getContextPath();
-        if (StringUtils.hasText(contextPath) && uri.startsWith(contextPath)) {
-            return uri.substring(contextPath.length());
-        }
-        return uri;
     }
 }
