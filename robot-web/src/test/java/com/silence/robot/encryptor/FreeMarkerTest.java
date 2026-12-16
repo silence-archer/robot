@@ -14,7 +14,11 @@ import jakarta.annotation.Resource;
  * @author silence
  * @since 2021/9/5
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+                "sqlite.url=target/legacy-sqlite-test.db",
+                "spring.sql.init.schema-locations=classpath:db/sso/schema-sqlite.sql,classpath:db/schema-sqlite-legacy-test.sql"
+        })
 @ActiveProfiles("sqlite")
 public class FreeMarkerTest {
     @Resource

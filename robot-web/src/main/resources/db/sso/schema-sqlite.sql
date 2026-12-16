@@ -1,5 +1,5 @@
--- Test-only SQLite schema for legacy sqlite-profile @SpringBootTest startup.
--- Uses IF NOT EXISTS so repeated test runs against the external sqlite file are idempotent.
+-- SQLite schema for Spring Authorization Server JDBC tables (local sqlite profile).
+-- Uses IF NOT EXISTS so repeated application startups are idempotent.
 CREATE TABLE IF NOT EXISTS oauth2_registered_client (
     id varchar(100) NOT NULL,
     client_id varchar(100) NOT NULL,

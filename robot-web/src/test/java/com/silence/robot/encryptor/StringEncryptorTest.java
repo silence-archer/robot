@@ -44,7 +44,11 @@ import java.util.stream.Stream;
  * 
  */
 //我们在测试使用 websocket的时候需要启动一个完整的服务器，而使用这个注解就是说每次测试都会选用一个随即可用的端口模拟启动一个完整的服务器
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+                "sqlite.url=target/legacy-sqlite-test.db",
+                "spring.sql.init.schema-locations=classpath:db/sso/schema-sqlite.sql,classpath:db/schema-sqlite-legacy-test.sql"
+        })
 @ActiveProfiles("sqlite")
 public class StringEncryptorTest {
 
