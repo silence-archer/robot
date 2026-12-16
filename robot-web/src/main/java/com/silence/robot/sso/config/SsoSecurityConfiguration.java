@@ -1,20 +1,33 @@
 package com.silence.robot.sso.config;
 
 import com.silence.robot.sso.auth.SsoPasswordEncoder;
+import com.silence.robot.sso.auth.SsoUserProfileService;
 import com.silence.robot.sso.filter.CaptchaValidationFilter;
 import com.silence.robot.sso.session.SsoLoginSuccessHandler;
 import com.silence.robot.sso.store.SsoStore;
+import com.silence.robot.sso.token.SsoTokenCustomizer;
+import com.silence.robot.sso.token.SsoUserInfoMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
+
+import java.util.Set;
 
 /**
- * SSO 登录安全过滤链：仅匹配 {@code /sso/**}，表单登录配合一次性图形验证码，禁用默认登出端点。
+ * SSO 安全过滤链：{@code @Order(1)} 授权服务器端点链，以及仅匹配 {@code /sso/**} 的表单登录链
+ * （一次性图形验证码、禁用默认登出端点）。
  */
 @Configuration(proxyBeanMethods = false)
 public class SsoSecurityConfiguration {
@@ -32,6 +45,36 @@ public class SsoSecurityConfiguration {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new SsoPasswordEncoder();
+    }
+
+    @Bean
+    public OAuth2TokenCustomizer<JwtEncodingContext> ssoTokenCustomizer(SsoUserProfileService userProfileService,
+            SsoStore ssoStore, SsoProperties properties) {
+        return new SsoTokenCustomizer(userProfileService, ssoStore, properties);
+    }
+
+    @Bean
+    public SsoUserInfoMapper ssoUserInfoMapper() {
+        return new SsoUserInfoMapper();
+    }
+
+    @Bean
+    @Order(1)
+    public SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http,
+            SsoUserInfoMapper ssoUserInfoMapper) throws Exception {
+        OAuth2AuthorizationServerConfigurer authorizationServer = new OAuth2AuthorizationServerConfigurer();
+        MediaTypeRequestMatcher htmlRequestMatcher = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
+        htmlRequestMatcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
+        http
+                .securityMatcher(authorizationServer.getEndpointsMatcher())
+                .with(authorizationServer, server -> server
+                        .oidc(oidc -> oidc.userInfoEndpoint(userInfo ->
+                                userInfo.userInfoMapper(ssoUserInfoMapper))))
+                .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
+                .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
+                .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
+                        new LoginUrlAuthenticationEntryPoint(LOGIN_PAGE), htmlRequestMatcher));
+        return http.build();
     }
 
     @Bean
