@@ -95,23 +95,27 @@ class RedisSsoStoreTest {
     }
 
     @Test
-    void addSessionClientUsesExactKeyAndSessionAbsoluteTimeout() {
-        properties.getSession().setAbsoluteTimeout(Duration.ofHours(12));
+    void addSessionClientUsesExactKeyAndGivenTtlRatherThanConfiguredTimeout() {
+        properties.getSession().setAbsoluteTimeout(Duration.ofHours(24));
+        Duration ttl = Duration.ofHours(3);
 
-        store.addSessionClient("sid-1", "client-1", Duration.ofHours(12));
+        store.addSessionClient("sid-1", "client-1", ttl);
 
         verify(setOperations).add("sso:session:sid-1:clients", "client-1");
-        verify(redisTemplate).expire("sso:session:sid-1:clients", Duration.ofHours(12));
+        verify(redisTemplate).expire("sso:session:sid-1:clients", ttl);
+        verify(redisTemplate, times(0)).expire("sso:session:sid-1:clients", Duration.ofHours(24));
     }
 
     @Test
-    void addSessionAuthorizationUsesExactKeyAndSessionAbsoluteTimeout() {
-        properties.getSession().setAbsoluteTimeout(Duration.ofHours(12));
+    void addSessionAuthorizationUsesExactKeyAndGivenTtlRatherThanConfiguredTimeout() {
+        properties.getSession().setAbsoluteTimeout(Duration.ofHours(24));
+        Duration ttl = Duration.ofHours(3);
 
-        store.addSessionAuthorization("sid-1", "authorization-1", Duration.ofHours(12));
+        store.addSessionAuthorization("sid-1", "authorization-1", ttl);
 
         verify(setOperations).add("sso:session:sid-1:authorizations", "authorization-1");
-        verify(redisTemplate).expire("sso:session:sid-1:authorizations", Duration.ofHours(12));
+        verify(redisTemplate).expire("sso:session:sid-1:authorizations", ttl);
+        verify(redisTemplate, times(0)).expire("sso:session:sid-1:authorizations", Duration.ofHours(24));
     }
 
     @Test
@@ -190,16 +194,21 @@ class RedisSsoStoreTest {
     }
 
     @Test
-    void recordAuthorizationIssuedAtUsesSetIfAbsentWithEpochMilliAndRefreshAbsoluteTimeout() {
-        properties.getRefresh().setAbsoluteTimeout(Duration.ofHours(12));
+    void recordAuthorizationIssuedAtUsesSetIfAbsentWithEpochMilliAndGivenTtl() {
+        properties.getRefresh().setAbsoluteTimeout(Duration.ofHours(24));
         Instant issuedAt = Instant.parse("2026-12-16T08:00:00Z");
+        Duration ttl = Duration.ofHours(12);
 
-        store.recordAuthorizationIssuedAt("authorization-1", issuedAt, Duration.ofHours(12));
+        store.recordAuthorizationIssuedAt("authorization-1", issuedAt, ttl);
 
         verify(valueOperations).setIfAbsent(
                 "sso:refresh:issued:authorization-1",
                 String.valueOf(issuedAt.toEpochMilli()),
-                Duration.ofHours(12));
+                ttl);
+        verify(valueOperations, times(0)).setIfAbsent(
+                "sso:refresh:issued:authorization-1",
+                String.valueOf(issuedAt.toEpochMilli()),
+                Duration.ofHours(24));
     }
 
     @Test
@@ -207,6 +216,14 @@ class RedisSsoStoreTest {
         when(valueOperations.get("sso:refresh:issued:authorization-missing")).thenReturn(null);
 
         assertFalse(store.isAuthorizationExpired("authorization-missing",
+                Instant.parse("2026-12-20T00:00:00Z")));
+    }
+
+    @Test
+    void isAuthorizationExpiredReturnsFalseWhenIssuedAtValueIsMalformed() {
+        when(valueOperations.get("sso:refresh:issued:authorization-1")).thenReturn("not-a-number");
+
+        assertFalse(store.isAuthorizationExpired("authorization-1",
                 Instant.parse("2026-12-20T00:00:00Z")));
     }
 

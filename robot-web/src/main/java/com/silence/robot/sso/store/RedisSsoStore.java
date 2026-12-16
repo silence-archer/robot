@@ -67,7 +67,7 @@ public class RedisSsoStore implements SsoStore {
     public void addSessionClient(String sidHash, String clientId, Duration ttl) {
         String key = sessionClientsKey(sidHash);
         redisTemplate.opsForSet().add(key, clientId);
-        redisTemplate.expire(key, properties.getSession().getAbsoluteTimeout());
+        redisTemplate.expire(key, ttl);
     }
 
     @Override
@@ -80,7 +80,7 @@ public class RedisSsoStore implements SsoStore {
     public void addSessionAuthorization(String sidHash, String authorizationId, Duration ttl) {
         String key = sessionAuthorizationsKey(sidHash);
         redisTemplate.opsForSet().add(key, authorizationId);
-        redisTemplate.expire(key, properties.getSession().getAbsoluteTimeout());
+        redisTemplate.expire(key, ttl);
     }
 
     @Override
@@ -109,7 +109,7 @@ public class RedisSsoStore implements SsoStore {
         redisTemplate.opsForValue().setIfAbsent(
                 issuedAuthorizationKey(authorizationId),
                 String.valueOf(issuedAt.toEpochMilli()),
-                properties.getRefresh().getAbsoluteTimeout());
+                ttl);
     }
 
     @Override
@@ -118,7 +118,12 @@ public class RedisSsoStore implements SsoStore {
         if (issuedAtMillis == null) {
             return false;
         }
-        Instant issuedAt = Instant.ofEpochMilli(Long.parseLong(issuedAtMillis));
+        Instant issuedAt;
+        try {
+            issuedAt = Instant.ofEpochMilli(Long.parseLong(issuedAtMillis));
+        } catch (NumberFormatException e) {
+            return false;
+        }
         return now.isAfter(issuedAt.plus(properties.getRefresh().getAbsoluteTimeout()));
     }
 
