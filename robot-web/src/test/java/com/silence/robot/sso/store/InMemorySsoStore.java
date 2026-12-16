@@ -1,5 +1,8 @@
 package com.silence.robot.sso.store;
 
+import com.silence.robot.sso.config.SsoProperties;
+import org.springframework.util.Assert;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -8,9 +11,13 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 测试用内存 {@link SsoStore} 实现，与 Redis 实现保持同一契约。
+ * 测试用内存 {@link SsoStore} 实现，与 Redis 实现保持同一契约：
+ * 绝对有效期始终由 {@code silence.sso.refresh.absolute-timeout} 决定，
+ * issuedAt 键按写入时传入的保留 TTL 过期，过期后按键不存在处理（返回 false，后续写入可重建）。
  */
 public class InMemorySsoStore implements SsoStore {
+
+    private final SsoProperties properties;
 
     private final Map<String, String> captchas = new ConcurrentHashMap<>();
 
@@ -21,6 +28,11 @@ public class InMemorySsoStore implements SsoStore {
     private final Map<String, String> usedRefreshTokens = new ConcurrentHashMap<>();
 
     private final Map<String, IssuedAuthorization> issuedAuthorizations = new ConcurrentHashMap<>();
+
+    public InMemorySsoStore(SsoProperties properties) {
+        Assert.notNull(properties, "properties cannot be null");
+        this.properties = properties;
+    }
 
     @Override
     public void saveCaptcha(String captchaId, String answer, Duration ttl) {
@@ -73,18 +85,28 @@ public class InMemorySsoStore implements SsoStore {
 
     @Override
     public void recordAuthorizationIssuedAt(String authorizationId, Instant issuedAt, Duration ttl) {
-        issuedAuthorizations.putIfAbsent(authorizationId, new IssuedAuthorization(issuedAt, ttl));
+        IssuedAuthorization candidate = new IssuedAuthorization(issuedAt, ttl);
+        issuedAuthorizations.compute(authorizationId, (key, existing) -> {
+            if (existing == null || isRetentionElapsed(existing, issuedAt)) {
+                return candidate;
+            }
+            return existing;
+        });
     }
 
     @Override
     public boolean isAuthorizationExpired(String authorizationId, Instant now) {
         IssuedAuthorization issued = issuedAuthorizations.get(authorizationId);
-        if (issued == null) {
+        if (issued == null || isRetentionElapsed(issued, now)) {
             return false;
         }
-        return now.isAfter(issued.issuedAt().plus(issued.absoluteTimeout()));
+        return now.isAfter(issued.issuedAt().plus(properties.getRefresh().getAbsoluteTimeout()));
     }
 
-    private record IssuedAuthorization(Instant issuedAt, Duration absoluteTimeout) {
+    private static boolean isRetentionElapsed(IssuedAuthorization issued, Instant now) {
+        return now.isAfter(issued.issuedAt().plus(issued.retentionTtl()));
+    }
+
+    private record IssuedAuthorization(Instant issuedAt, Duration retentionTtl) {
     }
 }

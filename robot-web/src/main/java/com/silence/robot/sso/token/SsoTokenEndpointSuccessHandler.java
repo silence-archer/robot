@@ -23,10 +23,14 @@ import java.time.Instant;
 /**
  * token 端点成功响应前记录刷新令牌轮换状态：将请求中的旧 refresh_token 标记为已使用（重放时触发整条授权吊销），
  * 并以授权首次签发时间（setIfAbsent）记录绝对有效期；随后委托 Spring Authorization Server 默认处理器输出响应。
+ * 两处写入的 TTL 均为存储保留时长（配置的绝对有效期 + 固定宽限），而非绝对有效期窗口本身，
+ * 以确保绝对到期后标记键仍然存在，让 {@code isAuthorizationExpired} 能依据签发时间判定到期并拒绝刷新。
  */
 public class SsoTokenEndpointSuccessHandler implements AuthenticationSuccessHandler {
 
     private static final String REFRESH_TOKEN_PARAMETER = "refresh_token";
+
+    private static final Duration RETENTION_GRACE = Duration.ofHours(24);
 
     private final SsoStore ssoStore;
 
@@ -67,11 +71,11 @@ public class SsoTokenEndpointSuccessHandler implements AuthenticationSuccessHand
         if (authorization == null) {
             return;
         }
-        Duration ttl = properties.getRefresh().getAbsoluteTimeout();
+        Duration retentionTtl = properties.getRefresh().getAbsoluteTimeout().plus(RETENTION_GRACE);
         String usedRefreshToken = request.getParameter(REFRESH_TOKEN_PARAMETER);
         if (StringUtils.hasText(usedRefreshToken)) {
-            ssoStore.markRefreshTokenUsed(usedRefreshToken, authorization.getId(), ttl);
+            ssoStore.markRefreshTokenUsed(usedRefreshToken, authorization.getId(), retentionTtl);
         }
-        ssoStore.recordAuthorizationIssuedAt(authorization.getId(), Instant.now(), ttl);
+        ssoStore.recordAuthorizationIssuedAt(authorization.getId(), Instant.now(), retentionTtl);
     }
 }

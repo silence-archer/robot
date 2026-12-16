@@ -1,5 +1,6 @@
 package com.silence.robot.sso.store;
 
+import com.silence.robot.sso.config.SsoProperties;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -15,7 +16,9 @@ class SsoStoreContractTest {
 
     private static final Duration LONG_TTL = Duration.ofHours(24);
 
-    private final SsoStore store = new InMemorySsoStore();
+    private static final Duration RETENTION_TTL = Duration.ofHours(24).plus(Duration.ofHours(24));
+
+    private final SsoStore store = new InMemorySsoStore(new SsoProperties());
 
     @Test
     void consumeCaptchaIsCaseInsensitiveAndOneTime() {
@@ -73,12 +76,41 @@ class SsoStoreContractTest {
         Instant firstIssuedAt = Instant.parse("2026-12-16T00:00:00Z");
         Instant secondIssuedAt = firstIssuedAt.plus(Duration.ofHours(10));
 
-        store.recordAuthorizationIssuedAt("authorization-1", firstIssuedAt, LONG_TTL);
-        store.recordAuthorizationIssuedAt("authorization-1", secondIssuedAt, LONG_TTL);
+        store.recordAuthorizationIssuedAt("authorization-1", firstIssuedAt, RETENTION_TTL);
+        store.recordAuthorizationIssuedAt("authorization-1", secondIssuedAt, RETENTION_TTL);
 
         assertFalse(store.isAuthorizationExpired("authorization-1", firstIssuedAt));
-        assertFalse(store.isAuthorizationExpired("authorization-1", firstIssuedAt.plus(LONG_TTL).minusSeconds(1)));
+        assertFalse(store.isAuthorizationExpired("authorization-1", firstIssuedAt.plus(Duration.ofHours(24))));
         assertTrue(store.isAuthorizationExpired("authorization-1", firstIssuedAt.plus(Duration.ofHours(25))));
+    }
+
+    @Test
+    void authorizationExpiryUsesConfiguredAbsoluteTimeoutWhileIssuedAtRetentionKeyExists() {
+        SsoProperties properties = new SsoProperties();
+        properties.getRefresh().setAbsoluteTimeout(Duration.ofHours(2));
+        SsoStore configuredStore = new InMemorySsoStore(properties);
+        Instant issuedAt = Instant.parse("2026-12-16T00:00:00Z");
+
+        configuredStore.recordAuthorizationIssuedAt("authorization-2", issuedAt, Duration.ofHours(26));
+
+        assertFalse(configuredStore.isAuthorizationExpired("authorization-2", issuedAt.plus(Duration.ofHours(2))));
+        assertTrue(configuredStore.isAuthorizationExpired("authorization-2", issuedAt.plus(Duration.ofHours(3))));
+    }
+
+    @Test
+    void expiredIssuedAtRetentionKeyBehavesLikeMissingKeyAndCanBeRecreated() {
+        Instant issuedAt = Instant.parse("2026-12-16T00:00:00Z");
+        store.recordAuthorizationIssuedAt("authorization-1", issuedAt, RETENTION_TTL);
+
+        assertTrue(store.isAuthorizationExpired("authorization-1", issuedAt.plus(Duration.ofHours(25))));
+
+        Instant afterRetention = issuedAt.plus(RETENTION_TTL).plusSeconds(1);
+        assertFalse(store.isAuthorizationExpired("authorization-1", afterRetention));
+
+        Instant reissuedAt = afterRetention.plusSeconds(10);
+        store.recordAuthorizationIssuedAt("authorization-1", reissuedAt, RETENTION_TTL);
+        assertFalse(store.isAuthorizationExpired("authorization-1", reissuedAt));
+        assertTrue(store.isAuthorizationExpired("authorization-1", reissuedAt.plus(Duration.ofHours(25))));
     }
 
     @Test

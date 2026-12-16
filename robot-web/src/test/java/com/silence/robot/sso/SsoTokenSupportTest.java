@@ -44,12 +44,15 @@ class SsoTokenSupportTest {
 
     private static final Duration ABSOLUTE_TIMEOUT = Duration.ofHours(24);
 
+    private static final Duration RETENTION_TTL = ABSOLUTE_TIMEOUT.plus(Duration.ofHours(24));
+
     @Test
     void refreshTokenFilterRegisteredForTokenEndpointAtOrderMinus150() {
         SsoSecurityConfiguration configuration = new SsoSecurityConfiguration();
 
         FilterRegistrationBean<SsoRefreshTokenFilter> registration = configuration.ssoRefreshTokenFilter(
-                new InMemorySsoStore(), mock(OAuth2AuthorizationService.class), new SsoProperties());
+                new InMemorySsoStore(new SsoProperties()), mock(OAuth2AuthorizationService.class),
+                new SsoProperties());
 
         assertEquals(Set.of("/oauth2/token"), registration.getUrlPatterns());
         assertEquals(-150, registration.getOrder());
@@ -58,8 +61,8 @@ class SsoTokenSupportTest {
 
     @Test
     void replayOfUsedRefreshTokenRevokesAuthorizationAndWritesExactInvalidGrant() throws Exception {
-        SsoStore store = new InMemorySsoStore();
-        store.markRefreshTokenUsed("old-refresh", "auth-1", ABSOLUTE_TIMEOUT);
+        SsoStore store = new InMemorySsoStore(new SsoProperties());
+        store.markRefreshTokenUsed("old-refresh", "auth-1", RETENTION_TTL);
         OAuth2AuthorizationService authorizationService = mock(OAuth2AuthorizationService.class);
         OAuth2Authorization authorization = mock(OAuth2Authorization.class);
         when(authorizationService.findById("auth-1")).thenReturn(authorization);
@@ -81,9 +84,9 @@ class SsoTokenSupportTest {
 
     @Test
     void expiredAuthorizationIsRevokedAndRejectedWithExactInvalidGrant() throws Exception {
-        SsoStore store = new InMemorySsoStore();
+        SsoStore store = new InMemorySsoStore(new SsoProperties());
         store.recordAuthorizationIssuedAt("auth-1",
-                Instant.now().minus(ABSOLUTE_TIMEOUT).minusSeconds(1), ABSOLUTE_TIMEOUT);
+                Instant.now().minus(ABSOLUTE_TIMEOUT).minusSeconds(1), RETENTION_TTL);
         OAuth2AuthorizationService authorizationService = mock(OAuth2AuthorizationService.class);
         OAuth2Authorization authorization = mock(OAuth2Authorization.class);
         when(authorization.getId()).thenReturn("auth-1");
@@ -107,8 +110,8 @@ class SsoTokenSupportTest {
 
     @Test
     void activeAuthorizationContinuesFilterChain() throws Exception {
-        SsoStore store = new InMemorySsoStore();
-        store.recordAuthorizationIssuedAt("auth-1", Instant.now(), ABSOLUTE_TIMEOUT);
+        SsoStore store = new InMemorySsoStore(new SsoProperties());
+        store.recordAuthorizationIssuedAt("auth-1", Instant.now(), RETENTION_TTL);
         OAuth2AuthorizationService authorizationService = mock(OAuth2AuthorizationService.class);
         OAuth2Authorization authorization = mock(OAuth2Authorization.class);
         when(authorization.getId()).thenReturn("auth-1");
@@ -128,7 +131,7 @@ class SsoTokenSupportTest {
 
     @Test
     void unknownRefreshTokenAndOtherRequestsContinueFilterChain() throws Exception {
-        SsoStore store = new InMemorySsoStore();
+        SsoStore store = new InMemorySsoStore(new SsoProperties());
         OAuth2AuthorizationService authorizationService = mock(OAuth2AuthorizationService.class);
         when(authorizationService.findByToken(anyString(), any())).thenReturn(null);
         SsoRefreshTokenFilter filter =
@@ -174,8 +177,8 @@ class SsoTokenSupportTest {
         assertEquals(200, response.getStatus());
         assertTrue(response.getContentAsString().contains("\"refresh_token\":\"new-refresh\""),
                 response.getContentAsString());
-        verify(store).markRefreshTokenUsed("old-refresh", "auth-1", ABSOLUTE_TIMEOUT);
-        verify(store).recordAuthorizationIssuedAt(eq("auth-1"), any(Instant.class), eq(ABSOLUTE_TIMEOUT));
+        verify(store).markRefreshTokenUsed("old-refresh", "auth-1", RETENTION_TTL);
+        verify(store).recordAuthorizationIssuedAt(eq("auth-1"), any(Instant.class), eq(RETENTION_TTL));
     }
 
     @Test
@@ -196,7 +199,32 @@ class SsoTokenSupportTest {
 
         assertEquals(200, response.getStatus());
         verify(store, never()).markRefreshTokenUsed(anyString(), anyString(), any());
-        verify(store).recordAuthorizationIssuedAt(eq("auth-2"), any(Instant.class), eq(ABSOLUTE_TIMEOUT));
+        verify(store).recordAuthorizationIssuedAt(eq("auth-2"), any(Instant.class), eq(RETENTION_TTL));
+    }
+
+    @Test
+    void retentionTtlIsDerivedFromConfiguredAbsoluteTimeoutPlusGrace() throws Exception {
+        SsoStore store = mock(SsoStore.class);
+        OAuth2AuthorizationService authorizationService = mock(OAuth2AuthorizationService.class);
+        OAuth2Authorization authorization = mock(OAuth2Authorization.class);
+        when(authorization.getId()).thenReturn("auth-3");
+        when(authorizationService.findByToken("new-refresh", OAuth2TokenType.REFRESH_TOKEN))
+                .thenReturn(authorization);
+        SsoProperties properties = new SsoProperties();
+        Duration configuredAbsoluteTimeout = Duration.ofHours(2);
+        properties.getRefresh().setAbsoluteTimeout(configuredAbsoluteTimeout);
+        SsoTokenEndpointSuccessHandler handler =
+                new SsoTokenEndpointSuccessHandler(store, authorizationService, properties);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/oauth2/token");
+        request.addParameter("refresh_token", "old-refresh");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(request, response, tokenAuthentication("new-refresh"));
+
+        Duration expectedRetentionTtl = configuredAbsoluteTimeout.plus(Duration.ofHours(24));
+        assertTrue(expectedRetentionTtl.compareTo(configuredAbsoluteTimeout) > 0);
+        verify(store).markRefreshTokenUsed("old-refresh", "auth-3", expectedRetentionTtl);
+        verify(store).recordAuthorizationIssuedAt(eq("auth-3"), any(Instant.class), eq(expectedRetentionTtl));
     }
 
     @Test

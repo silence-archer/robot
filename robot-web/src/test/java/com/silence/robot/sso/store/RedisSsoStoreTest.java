@@ -240,6 +240,28 @@ class RedisSsoStoreTest {
                 issuedAt.plus(Duration.ofHours(24)).plusSeconds(1)));
     }
 
+    @Test
+    void isAuthorizationExpiredUsesConfiguredTimeoutWithRetentionTtlLongerThanAbsoluteWindow() {
+        Duration absoluteTimeout = Duration.ofHours(2);
+        properties.getRefresh().setAbsoluteTimeout(absoluteTimeout);
+        Duration retentionTtl = absoluteTimeout.plus(Duration.ofHours(24));
+        Instant issuedAt = Instant.parse("2026-12-16T00:00:00Z");
+        when(valueOperations.get("sso:refresh:issued:authorization-1"))
+                .thenReturn(String.valueOf(issuedAt.toEpochMilli()));
+
+        store.recordAuthorizationIssuedAt("authorization-1", issuedAt, retentionTtl);
+
+        assertTrue(retentionTtl.compareTo(absoluteTimeout) > 0,
+                "retention TTL must outlive the absolute expiry window");
+        verify(valueOperations).setIfAbsent(
+                "sso:refresh:issued:authorization-1",
+                String.valueOf(issuedAt.toEpochMilli()),
+                retentionTtl);
+        assertFalse(store.isAuthorizationExpired("authorization-1", issuedAt.plus(absoluteTimeout)));
+        assertTrue(store.isAuthorizationExpired("authorization-1",
+                issuedAt.plus(absoluteTimeout).plusSeconds(1)));
+    }
+
     @SuppressWarnings("unchecked")
     private void stubCaptchaScriptResult(String result) {
         when(redisTemplate.execute(anyScript(), anyList())).thenReturn(result);

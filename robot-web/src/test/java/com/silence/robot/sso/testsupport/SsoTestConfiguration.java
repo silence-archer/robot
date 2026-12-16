@@ -5,6 +5,7 @@ import com.silence.robot.mapper.TUserMapper;
 import com.silence.robot.model.TUser;
 import com.silence.robot.service.ImageService;
 import com.silence.robot.sso.client.SsoClientSettings;
+import com.silence.robot.sso.config.SsoProperties;
 import com.silence.robot.sso.store.InMemorySsoStore;
 import com.silence.robot.sso.store.SsoStore;
 import org.springframework.boot.ApplicationArguments;
@@ -111,8 +112,8 @@ public class SsoTestConfiguration {
     }
 
     @Bean
-    public SsoStore ssoStore() {
-        return new InMemorySsoStore();
+    public SsoStore ssoStore(SsoProperties properties) {
+        return new InMemorySsoStore(properties);
     }
 
     @Bean
