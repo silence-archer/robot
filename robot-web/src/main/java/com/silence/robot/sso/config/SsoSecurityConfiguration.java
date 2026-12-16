@@ -3,10 +3,13 @@ package com.silence.robot.sso.config;
 import com.silence.robot.sso.auth.SsoPasswordEncoder;
 import com.silence.robot.sso.auth.SsoUserProfileService;
 import com.silence.robot.sso.filter.CaptchaValidationFilter;
+import com.silence.robot.sso.filter.SsoRefreshTokenFilter;
 import com.silence.robot.sso.session.SsoLoginSuccessHandler;
 import com.silence.robot.sso.store.SsoStore;
 import com.silence.robot.sso.token.SsoTokenCustomizer;
+import com.silence.robot.sso.token.SsoTokenEndpointSuccessHandler;
 import com.silence.robot.sso.token.SsoUserInfoMapper;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -16,6 +19,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
@@ -23,6 +27,7 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -42,6 +47,10 @@ public class SsoSecurityConfiguration {
 
     private static final String LOGOUT_PATH = "/sso/logout";
 
+    private static final String TOKEN_ENDPOINT_PATH = "/oauth2/token";
+
+    private static final int REFRESH_TOKEN_FILTER_ORDER = -150;
+
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new SsoPasswordEncoder();
@@ -59,15 +68,34 @@ public class SsoSecurityConfiguration {
     }
 
     @Bean
+    public SsoTokenEndpointSuccessHandler ssoTokenEndpointSuccessHandler(SsoStore ssoStore,
+            OAuth2AuthorizationService authorizationService, SsoProperties properties) {
+        return new SsoTokenEndpointSuccessHandler(ssoStore, authorizationService, properties);
+    }
+
+    @Bean
+    public FilterRegistrationBean<SsoRefreshTokenFilter> ssoRefreshTokenFilter(SsoStore ssoStore,
+            OAuth2AuthorizationService authorizationService, SsoProperties properties) {
+        FilterRegistrationBean<SsoRefreshTokenFilter> registration =
+                new FilterRegistrationBean<>(new SsoRefreshTokenFilter(ssoStore, authorizationService, properties));
+        registration.setUrlPatterns(List.of(TOKEN_ENDPOINT_PATH));
+        registration.setOrder(REFRESH_TOKEN_FILTER_ORDER);
+        return registration;
+    }
+
+    @Bean
     @Order(1)
     public SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http,
-            SsoUserInfoMapper ssoUserInfoMapper) throws Exception {
+            SsoUserInfoMapper ssoUserInfoMapper,
+            SsoTokenEndpointSuccessHandler ssoTokenEndpointSuccessHandler) throws Exception {
         OAuth2AuthorizationServerConfigurer authorizationServer = new OAuth2AuthorizationServerConfigurer();
         MediaTypeRequestMatcher htmlRequestMatcher = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
         htmlRequestMatcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
         http
                 .securityMatcher(authorizationServer.getEndpointsMatcher())
                 .with(authorizationServer, server -> server
+                        .tokenEndpoint(tokenEndpoint -> tokenEndpoint
+                                .accessTokenResponseHandler(ssoTokenEndpointSuccessHandler))
                         .oidc(oidc -> oidc.userInfoEndpoint(userInfo ->
                                 userInfo.userInfoMapper(ssoUserInfoMapper))))
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
