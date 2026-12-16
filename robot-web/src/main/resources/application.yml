@@ -20,6 +20,11 @@ silence:
       - /.well-known/agent-card.json
       - /card
       - /websocket/**
+      - /sso/**
+      - /oauth2/**
+      - /connect/**
+      - /userinfo
+      - /.well-known/**
   wechat:
     subscribe:
       api: https://api.weixin.qq.com/cgi-bin/token

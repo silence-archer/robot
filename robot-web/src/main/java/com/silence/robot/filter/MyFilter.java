@@ -1,5 +1,6 @@
 package com.silence.robot.filter;
 
+import com.silence.robot.sso.web.SsoPaths;
 import com.silence.robot.utils.TraceUtils;
 import org.apache.http.HttpStatus;
 import org.slf4j.Logger;
@@ -24,6 +25,34 @@ public class MyFilter implements Filter {
         HttpServletRequest request = (HttpServletRequest) servletRequest;
         logger.info("请求{}开始执行>>>>>>>>>>>>>>>>>", request.getRequestURI());
         HttpServletResponse response = (HttpServletResponse) servletResponse;
+        String uri = request.getRequestURI();
+        // 公开元数据端点允许任意站点读取，不携带凭据
+        if (SsoPaths.isPublicMetadataPath(uri)) {
+            response.setHeader("Access-Control-Allow-Origin", "*");
+            response.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+            if ("OPTIONS".equals(request.getMethod())) {
+                response.setStatus(HttpStatus.SC_OK);
+                response.getWriter().write("OPTIONS returns OK");
+                TraceUtils.end();
+                return;
+            }
+            filterChain.doFilter(servletRequest, servletResponse);
+            logger.info("请求{}执行完毕<<<<<<<<<<<<<<<<<<<<<<", uri);
+            TraceUtils.end();
+            return;
+        }
+        // SSO 端点不反射 Origin、不允许跨域，并拒绝宽松预检
+        if (SsoPaths.isSsoPath(uri)) {
+            if ("OPTIONS".equals(request.getMethod())) {
+                response.setStatus(HttpStatus.SC_FORBIDDEN);
+                TraceUtils.end();
+                return;
+            }
+            filterChain.doFilter(servletRequest, servletResponse);
+            logger.info("请求{}执行完毕<<<<<<<<<<<<<<<<<<<<<<", uri);
+            TraceUtils.end();
+            return;
+        }
         //跨域请求，*代表允许全部类型
         //配置了allow-credentials之后，如果allow-origin设为*，跨域时会报错说因为允许credentials，origin不能设为通配*，那么就设置为当前domain。
         response.setHeader("Access-Control-Allow-Origin", request.getHeader("Origin"));
