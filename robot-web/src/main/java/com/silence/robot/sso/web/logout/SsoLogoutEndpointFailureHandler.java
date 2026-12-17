@@ -1,4 +1,4 @@
-package com.silence.robot.sso.logout;
+package com.silence.robot.sso.web.logout;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

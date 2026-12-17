@@ -1,5 +1,7 @@
-package com.silence.robot.sso.logout;
+package com.silence.robot.sso.web.logout;
 
+import com.silence.robot.sso.logout.SsoLogoutService;
+import com.silence.robot.sso.logout.SsoSessionIdHasher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;

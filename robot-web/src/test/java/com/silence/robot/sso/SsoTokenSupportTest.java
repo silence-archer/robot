@@ -1,12 +1,12 @@
 package com.silence.robot.sso;
 
 import com.silence.robot.sso.config.SsoProperties;
-import com.silence.robot.sso.config.SsoSecurityConfiguration;
 import com.silence.robot.sso.filter.SsoRefreshTokenFilter;
 import com.silence.robot.sso.store.InMemorySsoStore;
 import com.silence.robot.sso.store.SsoStore;
-import com.silence.robot.sso.token.SsoTokenEndpointSuccessHandler;
 import com.silence.robot.sso.testsupport.SsoTestConfiguration;
+import com.silence.robot.sso.web.config.SsoSecurityConfiguration;
+import com.silence.robot.sso.web.token.SsoTokenEndpointSuccessHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.http.MediaType;

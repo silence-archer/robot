@@ -1,4 +1,4 @@
-package com.silence.robot.sso.token;
+package com.silence.robot.sso.web.token;
 
 import com.silence.robot.sso.config.SsoProperties;
 import com.silence.robot.sso.store.SsoStore;

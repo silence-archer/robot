@@ -1,5 +1,6 @@
-package com.silence.robot.sso.config;
+package com.silence.robot.sso.web.config;
 
+import com.silence.robot.sso.config.SsoProperties;
 import com.silence.robot.sso.filter.SsoSessionExpiryFilter;
 import com.silence.robot.sso.store.RedisSsoStore;
 import com.silence.robot.sso.store.SsoRedisResources;

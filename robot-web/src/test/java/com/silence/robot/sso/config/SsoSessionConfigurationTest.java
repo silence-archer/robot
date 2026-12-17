@@ -4,6 +4,7 @@ import com.silence.robot.sso.filter.SsoSessionExpiryFilter;
 import com.silence.robot.sso.store.RedisSsoStore;
 import com.silence.robot.sso.store.SsoRedisResources;
 import com.silence.robot.sso.store.SsoStore;
+import com.silence.robot.sso.web.config.SsoSessionConfiguration;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;

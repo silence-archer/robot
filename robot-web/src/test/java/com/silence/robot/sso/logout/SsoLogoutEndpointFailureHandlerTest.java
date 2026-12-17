@@ -1,5 +1,6 @@
 package com.silence.robot.sso.logout;
 
+import com.silence.robot.sso.web.logout.SsoLogoutEndpointFailureHandler;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
